@@ -45,6 +45,10 @@ chunk_i = XChaCha20-Poly1305(k_x, n_x(i), AES-256-GCM(k_aes, n_aes(i), plaintext
 - Nonces are the chunk counter (64-bit big-endian), zero padding and a final flag in the last byte (1 for the last chunk). A plaintext that ends on a chunk boundary is followed by an empty final chunk.
 - The associated data `ad` is the header followed by a context: `blob:<blob-id>` for files and `index` for the index. Blobs therefore cannot be swapped or renamed, and truncation, reordering or duplication of chunks is detected.
 
+## age identities
+
+An age identity kept in a vault is an ordinary file under the folder `age/` (for example `age/backups.txt`), in the format `age-keygen` writes: comment lines starting with `#`, then one `AGE-SECRET-KEY-1…` line. The apps read every file under `age/` up to 64 KiB and skip any that do not parse. Nothing else in the format changes.
+
 ## Hidden vault
 
 A hidden vault is a second, independent vault inside the padding of a vault file. Every vault has the random key area and may have random padding (`yubivault-cli pad` adds some, which also hides how much the vault holds), so without the hidden vault's password nothing tells a vault with a hidden vault from one without.

@@ -484,4 +484,82 @@ Replace existing files?</value>
   <data name="PickVaultDetail" xml:space="preserve">
     <value>Open a .yvault file, pick one of your recent vaults or create a new one.</value>
   </data>
+  <data name="RecoveryKit" xml:space="preserve">
+    <value>Recovery kit</value>
+    <comment>Toolbar menu: checks and tools that prove the vault can be restored.</comment>
+  </data>
+  <data name="RecoveryKitTip" xml:space="preserve">
+    <value>Check the vault, test the recovery code, save an emergency sheet, and open age backups</value>
+  </data>
+  <data name="VerifyVault" xml:space="preserve">
+    <value>Verify vault</value>
+    <comment>Menu item: decrypt every file without writing anything.</comment>
+  </data>
+  <data name="Verifying" xml:space="preserve">
+    <value>Verifying…</value>
+  </data>
+  <data name="Checking" xml:space="preserve">
+    <value>Checking…</value>
+  </data>
+  <data name="VerifyOk" xml:space="preserve">
+    <value>All {0} files decrypt ({1}). This vault can be restored.</value>
+    <comment>{0} = number of files, {1} = total size.</comment>
+  </data>
+  <data name="VerifyDamaged" xml:space="preserve">
+    <value>{0} files could not be decrypted:</value>
+    <comment>{0} = number of damaged files; their names follow.</comment>
+  </data>
+  <data name="VerifyDue" xml:space="preserve">
+    <value>Verify recommended (every 90 days)</value>
+    <comment>Status bar note when the vault has not been verified for 90 days.</comment>
+  </data>
+  <data name="CheckRecoveryCode" xml:space="preserve">
+    <value>Test recovery code</value>
+  </data>
+  <data name="CheckRecoveryCodePrompt" xml:space="preserve">
+    <value>Type the recovery code from your paper. Nothing changes in the vault.</value>
+  </data>
+  <data name="RecoveryCodeRight" xml:space="preserve">
+    <value>This recovery code opens the vault.</value>
+  </data>
+  <data name="RecoveryCodeWrong" xml:space="preserve">
+    <value>This recovery code does not open the vault. Check what you typed, or make a new code under Keys.</value>
+  </data>
+  <data name="SaveEmergencySheet" xml:space="preserve">
+    <value>Save emergency sheet</value>
+  </data>
+  <data name="EmergencySheetFileName" xml:space="preserve">
+    <value>emergency-sheet</value>
+    <comment>File name part, lowercase with hyphens.</comment>
+  </data>
+  <data name="EmergencySheetSaved" xml:space="preserve">
+    <value>Emergency sheet saved. Print it, write where the vault copies are, and keep it with the recovery code. It never contains the code.</value>
+  </data>
+  <data name="CreateAgeKey" xml:space="preserve">
+    <value>Create age key</value>
+  </data>
+  <data name="CreateAgeKeyPrompt" xml:space="preserve">
+    <value>Name for the new age key. Backups encrypted to its public key can only be opened from this vault.</value>
+  </data>
+  <data name="AgeKeyCreated" xml:space="preserve">
+    <value>Public key (copied to the clipboard):
+
+{0}
+
+Encrypt backups with: age -r {0}
+The private key is kept in the vault at {1}.</value>
+    <comment>{0} = age public key, {1} = path inside the vault.</comment>
+  </data>
+  <data name="ChooseAgeFileTitle" xml:space="preserve">
+    <value>Choose an age backup to restore</value>
+  </data>
+  <data name="RestoreAgeBackup" xml:space="preserve">
+    <value>Restore age backup</value>
+  </data>
+  <data name="AgeRestored" xml:space="preserve">
+    <value>Restored to {0}.</value>
+  </data>
+  <data name="AgeRestoreFailed" xml:space="preserve">
+    <value>The backup was not restored: {0}</value>
+  </data>
 </root>

@@ -34,7 +34,8 @@ public sealed class UpdateChecker
     public const string SignatureName = "SHA256SUMS.txt.sig";
 
     // Public half of the release signing key (Ed25519, raw 32 bytes).
-    static readonly byte[] ReleasePublicKey = Convert.FromBase64String("S1XX5ffWisX/+JblMxnY0kbfsNJgDj7kLXCcsP5MI2I=");
+    public const string ReleasePublicKeyBase64 = "S1XX5ffWisX/+JblMxnY0kbfsNJgDj7kLXCcsP5MI2I=";
+    static readonly byte[] ReleasePublicKey = Convert.FromBase64String(ReleasePublicKeyBase64);
 
     const long MaxChecksumsSize = 64 * 1024;
     const long MaxFileSize = 512L * 1024 * 1024;

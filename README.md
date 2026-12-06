@@ -24,6 +24,8 @@ On the desktop each download is a single self-contained program: no installation
 - **One file per vault.** A vault is a single `.yvault` file you can keep on a USB stick, a disk, OneDrive or Google Drive. From the outside there are no file names, folders, sizes or structure, only encrypted data.
 - **Layered encryption.** Every file is encrypted with AES-256-GCM and then XChaCha20-Poly1305, with independent keys.
 - **Hidden vault (optional).** A second vault can hide inside a vault's file, in space that looks like random padding, with its own password, security key and recovery code. Nobody can tell it is there, even after opening the outer vault.
+- **Recovery kit.** Verify decrypts every file without writing anything, to prove the vault can be restored, and the app reminds you every 90 days. Test your recovery code without changing anything, and save an emergency sheet that lists the vault and its keys, with blanks for where its copies are kept (it never holds the code).
+- **Opens age backups.** The vault can keep an [age](https://age-encryption.org) private key: servers encrypt their backups to its public key with the standard `age` tool, and only someone who unlocks the vault with their security key can restore them.
 - **Locks itself.** After a few minutes without use, when you lock Windows, and on Android as soon as you leave the app. Decrypted copies of opened files are wiped.
 - **Works like a folder.** Drag files and folders in, double-click to open, extract, rename and delete. `.yvault` files open with YubiVault from Explorer, Finder or the Linux file manager.
 - **Android.** Opens and creates vaults on the phone or on Google Drive, OneDrive and Dropbox, and writes changes straight back. Remembers recent vaults, with a dark or light look and a language choice on the start page.
@@ -83,6 +85,7 @@ The app is not on Google Play yet.
 - **Key wrapping.** The vault's master key is wrapped once for each security key and once for the recovery code, so keys can be added or removed without re-encrypting anything.
 - **Layered encryption.** Every file goes through AES-256-GCM and then XChaCha20-Poly1305, with independent keys derived by HKDF-SHA256. A future break in one algorithm is not enough to expose your data.
 - **Updates.** Each release carries `SHA256SUMS.txt` and an Ed25519 signature of it, `SHA256SUMS.txt.sig`, made with the project's release key. The apps hold the public key and install only a file whose hash is in a correctly signed list, under a name that carries the new version, so a hacked GitHub account or download mirror cannot push a modified or older build. You can check a download by hand with `openssl pkeyutl -verify -pubin -inkey docs/update-public-key.pem -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig`.
+- **age backups.** `age-keygen` stores a new X25519 age identity as a file under `age/` inside the vault and prints its public key (`age1…`). `age-decrypt` and the app's Restore age backup read any age v1 file encrypted to it, checked against the official age test vectors. Passphrase-encrypted and ASCII-armored age files are not supported.
 - **Hidden vault.** It lives in random padding that every vault file can carry, so without its password a vault with a hidden vault looks like one without. This protects against someone who sees one copy of the file, not against someone who compares copies over time, such as a cloud drive's version history.
 
 The file format is described in [docs/format.md](docs/format.md).
@@ -105,7 +108,8 @@ The file format is described in [docs/format.md](docs/format.md).
 6. [x] Android app, with FIDO2 over NFC and USB
 7. [x] Hidden vaults
 8. [x] Signed one-click updates on every platform, and the Android APK on Releases
-9. [ ] Google Play
+9. [x] Recovery kit (verify, recovery code test, emergency sheet) and age backup restore
+10. [ ] Google Play
 
 ## Built with
 

@@ -10,7 +10,7 @@ namespace YubiVault.Core;
 /// An unlocked vault: a single <c>.yvault</c> file holding the key slots, the encrypted list of
 /// files and one encrypted blob per file (see <see cref="VaultFile"/> and docs/format.md).
 /// </summary>
-public sealed class Vault : IDisposable
+public sealed partial class Vault : IDisposable
 {
     public const string FileExtension = ".yvault";
     public const int ChallengeSize = 64;
@@ -588,16 +588,22 @@ public sealed class Vault : IDisposable
 
     void AddFile(string sourceFile, string vaultPath, IProgress<string>? progress)
     {
+        var info = new FileInfo(sourceFile);
+        AddContent(() => new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16),
+            info.Length, info.LastWriteTimeUtc, vaultPath, progress);
+    }
+
+    void AddContent(Func<Stream> open, long size, DateTime modifiedUtc, string vaultPath, IProgress<string>? progress)
+    {
         int existing = _entries.FindIndex(e => e.Path == vaultPath);
         if (existing < 0 && _entries.Any(e => VaultPath.IsWithin(e.Path, vaultPath) || VaultPath.IsWithin(vaultPath, e.Path)))
             throw new VaultException($"{vaultPath} conflicts with an existing file or folder in the vault.");
 
         progress?.Report(vaultPath);
         string blobId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        var info = new FileInfo(sourceFile);
         (long, long) Append()
         {
-            using var input = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            using var input = open();
             return Store.Append(output => CascadeCipher.Encrypt(input, output, _masterKey, BlobContext(blobId), _options.ChunkSizeLog2));
         }
         long offset, length;
@@ -614,7 +620,7 @@ public sealed class Vault : IDisposable
         var entry = new VaultEntry
         {
             Path = vaultPath, BlobId = blobId, Offset = offset, Length = length,
-            Size = info.Length, ModifiedUtc = info.LastWriteTimeUtc,
+            Size = size, ModifiedUtc = modifiedUtc,
         };
         if (existing >= 0)
             _entries[existing] = entry;

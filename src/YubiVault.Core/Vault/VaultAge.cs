@@ -1,0 +1,124 @@
+using System.Security.Cryptography;
+using System.Text;
+using YubiVault.Core.Age;
+
+namespace YubiVault.Core;
+
+public sealed partial class Vault
+{
+    /// <summary>Vault folder for age identities: every file in it that holds one is tried on an age file.</summary>
+    public const string AgeFolder = "age";
+
+    const int MaxIdentityFileSize = 64 * 1024;
+
+    /// <summary>
+    /// Creates an age identity straight inside the vault, at <c>age/&lt;name&gt;.txt</c>, so the private
+    /// key never touches the disk. Encrypt backups to the returned recipient (<c>age -r age1…</c>).
+    /// </summary>
+    /// <returns>The recipient (public key) and the identity's path in the vault.</returns>
+    public (string Recipient, string VaultPath) CreateAgeIdentity(string name)
+    {
+        ThrowIfDisposed();
+        name = name.Trim();
+        if (name.Length == 0 || name.IndexOfAny(['/', '\\']) >= 0)
+            throw new VaultException("Give the age key a plain name, such as backup.");
+        string path = VaultPath.Combine(AgeFolder, VaultPath.Normalize(name + ".txt"));
+        if (_entries.Any(e => e.Path == path || VaultPath.IsWithin(e.Path, path)))
+            throw new VaultException($"{path} already exists in the vault.");
+
+        using var identity = AgeIdentity.Generate();
+        byte[] content = Encoding.ASCII.GetBytes(identity.ToIdentityFile(DateTime.UtcNow));
+        try
+        {
+            AddBytes(path, content);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(content);
+        }
+        return (identity.Recipient, path);
+    }
+
+    /// <summary>Recipients (public keys) of the age identities kept in the vault, by vault path.</summary>
+    public IReadOnlyList<(string VaultPath, string Recipient)> AgeRecipients()
+    {
+        var identities = LoadAgeIdentities();
+        try
+        {
+            return identities.Select(i => (i.VaultPath, i.Identity.Recipient)).ToList();
+        }
+        finally
+        {
+            foreach (var (_, identity) in identities)
+                identity.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Decrypts an age file with the identities kept in the vault's <c>age</c> folder. Plaintext is
+    /// written as it is verified, so a failure part way leaves the verified part in
+    /// <paramref name="output"/>: write to a temporary file and keep it only on success.
+    /// </summary>
+    /// <exception cref="AgeException">The file did not decrypt; <see cref="AgeException.Failure"/> says why.</exception>
+    public void DecryptAge(Stream input, Stream output)
+    {
+        ThrowIfDisposed();
+        var identities = LoadAgeIdentities();
+        try
+        {
+            if (identities.Count == 0)
+                throw new AgeException(AgeFailure.NoMatch,
+                    $"The vault holds no age identity. Add one to the \"{AgeFolder}\" folder or create one first.");
+            AgeDecryptor.Decrypt(input, output, identities.Select(i => i.Identity).ToList());
+        }
+        finally
+        {
+            foreach (var (_, identity) in identities)
+                identity.Dispose();
+        }
+    }
+
+    /// <summary>Decrypts an age file on disk to <paramref name="destination"/>, which is written only if the whole file decrypts.</summary>
+    public void DecryptAgeFile(string ageFile, string destination, bool overwrite = false)
+    {
+        destination = Path.GetFullPath(destination);
+        if (File.Exists(destination) && !overwrite)
+            throw new VaultException($"{destination} already exists.");
+        string temp = destination + ".yvpart";
+        try
+        {
+            using (var input = new FileStream(ageFile, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+                DecryptAge(input, output);
+            File.Move(temp, destination, overwrite);
+        }
+        catch
+        {
+            File.Delete(temp);
+            throw;
+        }
+    }
+
+    List<(string VaultPath, AgeIdentity Identity)> LoadAgeIdentities()
+    {
+        var result = new List<(string, AgeIdentity)>();
+        foreach (var entry in _entries.Where(e => VaultPath.IsWithin(e.Path, AgeFolder) && e.Size <= MaxIdentityFileSize).ToList())
+        {
+            byte[] bytes = ReadAllBytes(entry.Path, MaxIdentityFileSize);
+            try
+            {
+                foreach (var identity in AgeIdentity.ParseFile(Encoding.UTF8.GetString(bytes)))
+                    result.Add((entry.Path, identity));
+            }
+            catch (FormatException)
+            {
+                // Not an identity file: anything else may live in the folder too.
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+        }
+        return result;
+    }
+}

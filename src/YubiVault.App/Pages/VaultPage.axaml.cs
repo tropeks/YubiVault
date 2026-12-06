@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using YubiVault.App.Resources;
 using YubiVault.Core;
+using YubiVault.Core.Age;
 
 namespace YubiVault.App.Pages;
 
@@ -26,6 +27,7 @@ public partial class VaultPage : UserControl
         VaultName.Text = Path.GetFileNameWithoutExtension(vault.FilePath);
         VaultLocation.Text = vault.IsHidden ? Strings.HiddenVault + "  ·  " + vault.FilePath : vault.FilePath;
         KeysButton.IsVisible = !vault.IsHidden; // its keys are fixed, and listing them would give it away
+        CheckCodeItem.IsVisible = SheetItem.IsVisible = !vault.IsHidden; // both describe the outer vault
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => DropOverlay.IsVisible = false);
@@ -49,6 +51,8 @@ public partial class VaultPage : UserControl
             StatusText.Text += "  ·  " + Localization.Format(Strings.StatusHiddenFree, Format.Size(free), Format.Size(_vault.HiddenCapacity!.Value));
         int minutes = _main.Settings.AutoLockMinutes;
         AutoLockText.Text = minutes > 0 ? Localization.Format(Strings.AutoLockAfter, minutes) : Strings.AutoLockOff;
+        if (!_vault.IsHidden && _main.Settings.VerifyDue(_vault.FilePath, DateTime.UtcNow))
+            StatusText.Text += "  ·  " + Strings.VerifyDue;
         UpdateButtons();
     }
 
@@ -232,6 +236,129 @@ public partial class VaultPage : UserControl
         {
             await _main.RunAsync(Strings.Deleting, () => selected.Sum(i => _vault.Remove(i.Path)));
             Refresh();
+        });
+    }
+
+    // ---- Recovery kit ----
+
+    async void OnVerify(object? sender, RoutedEventArgs e)
+    {
+        var progress = _main.BusyProgress;
+        await Guard(async () =>
+        {
+            var report = await _main.RunAsync(Strings.Verifying, () => _vault.Verify(progress));
+            if (report.Ok)
+            {
+                if (!_vault.IsHidden)
+                    _main.Settings.RememberVerified(_vault.FilePath, DateTime.UtcNow);
+                Refresh();
+                string done = Localization.Format(Strings.VerifyOk, report.Files, Format.Size(report.Bytes));
+                ShowInfo(done);
+                await Dialogs.AlertAsync(_main, Strings.VerifyVault, done);
+            }
+            else
+            {
+                string names = string.Join("\n", report.Damaged.Take(20));
+                await Dialogs.AlertAsync(_main, Strings.VerifyVault, Localization.Format(Strings.VerifyDamaged, report.Damaged.Count) + "\n\n" + names);
+            }
+        });
+    }
+
+    async void OnCheckRecoveryCode(object? sender, RoutedEventArgs e)
+    {
+        string? code = await Dialogs.AskTextAsync(_main, Strings.CheckRecoveryCode, Strings.CheckRecoveryCodePrompt, secret: true);
+        if (string.IsNullOrWhiteSpace(code))
+            return;
+        await Guard(async () =>
+        {
+            bool right;
+            try
+            {
+                right = await _main.RunAsync(Strings.Checking, () => _vault.CheckRecoveryCode(code));
+            }
+            catch (FormatException)
+            {
+                right = false;
+            }
+            await Dialogs.AlertAsync(_main, Strings.CheckRecoveryCode, right ? Strings.RecoveryCodeRight : Strings.RecoveryCodeWrong);
+        });
+    }
+
+    async void OnEmergencySheet(object? sender, RoutedEventArgs e)
+    {
+        var file = await _main.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = Strings.SaveEmergencySheet,
+            SuggestedFileName = Path.GetFileNameWithoutExtension(_vault.FilePath) + "-" + Strings.EmergencySheetFileName + ".txt",
+            DefaultExtension = "txt",
+        });
+        if (file is null)
+            return;
+        await Guard(async () =>
+        {
+            string language = System.Globalization.CultureInfo.CurrentUICulture.Name;
+            string sheet = await _main.RunAsync(Strings.Checking, () => EmergencySheet.Build(Vault.ReadSummary(_vault.FilePath), language));
+            await using (var stream = await file.OpenWriteAsync())
+            await using (var writer = new StreamWriter(stream))
+                await writer.WriteAsync(sheet);
+            ShowInfo(Strings.EmergencySheetSaved);
+            await Dialogs.AlertAsync(_main, Strings.SaveEmergencySheet, Strings.EmergencySheetSaved);
+        });
+    }
+
+    async void OnCreateAgeKey(object? sender, RoutedEventArgs e)
+    {
+        string? name = await Dialogs.AskTextAsync(_main, Strings.CreateAgeKey, Strings.CreateAgeKeyPrompt, "backups");
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        await Guard(async () =>
+        {
+            try
+            {
+                var (recipient, path) = await _main.RunAsync(Strings.Encrypting, () => _vault.CreateAgeIdentity(name.Trim()));
+                Refresh();
+                if (_main.Clipboard is { } clipboard)
+                    await clipboard.SetTextAsync(recipient);
+                await Dialogs.AlertAsync(_main, Strings.CreateAgeKey, Localization.Format(Strings.AgeKeyCreated, recipient, path));
+            }
+            catch (AgeException ex)
+            {
+                await Dialogs.AlertAsync(_main, Strings.CreateAgeKey, ex.Message);
+            }
+        });
+    }
+
+    async void OnRestoreAge(object? sender, RoutedEventArgs e)
+    {
+        var files = await _main.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Strings.ChooseAgeFileTitle,
+            FileTypeFilter = [new FilePickerFileType("age") { Patterns = ["*.age"] }, FilePickerFileTypes.All],
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } source)
+            return;
+        string suggested = Path.GetFileName(source);
+        if (suggested.EndsWith(".age", StringComparison.OrdinalIgnoreCase))
+            suggested = suggested[..^4];
+        var target = await _main.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = Strings.RestoreAgeBackup, SuggestedFileName = suggested,
+        });
+        if (target?.TryGetLocalPath() is not { } destination)
+            return;
+        await Guard(async () =>
+        {
+            try
+            {
+                // The picker already asked before replacing an existing file.
+                await _main.RunAsync(Strings.Decrypting, () => _vault.DecryptAgeFile(source, destination, overwrite: true));
+                ShowInfo(Localization.Format(Strings.AgeRestored, destination));
+                await Dialogs.AlertAsync(_main, Strings.RestoreAgeBackup, Localization.Format(Strings.AgeRestored, destination));
+            }
+            catch (AgeException ex)
+            {
+                await Dialogs.AlertAsync(_main, Strings.RestoreAgeBackup, Localization.Format(Strings.AgeRestoreFailed, ex.Message));
+            }
         });
     }
 

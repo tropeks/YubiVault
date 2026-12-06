@@ -25,6 +25,11 @@ static class Program
           yubivault-cli compact <vault>
           yubivault-cli hide <vault> <size>
           yubivault-cli pad <vault> <size>
+          yubivault-cli verify <vault> [--check-recovery]
+          yubivault-cli emergency-sheet <vault> [--out <file>] [--lang pt]
+          yubivault-cli age-keygen <vault> [<name>]
+          yubivault-cli age-recipients <vault>
+          yubivault-cli age-decrypt <vault> <file.age> <destination> [--overwrite]
 
         <vault> is the vault file; ".yvault" is added to the name if it has no extension.
         By default the vault is protected by a FIDO2 security key (any YubiKey 5 or Security Key):
@@ -45,6 +50,20 @@ static class Program
           commands rewrite the padding and DESTROY any hidden vault already in the file.
 
         Use "/" as <vault-path> to extract everything.
+
+        Recovery kit:
+          "verify" decrypts the index and every file without writing anything, to prove the vault
+          can be restored; --check-recovery also asks for the recovery code and checks it.
+          "emergency-sheet" prints a page to keep with the recovery code: the keys that open the
+          vault and how to restore it. It never holds the code: write that by hand. It reads the
+          vault without unlocking it.
+
+        Age backups:
+          "age-keygen" creates an age identity inside the vault (age/<name>.txt, name "backup" by
+          default) and prints its recipient: encrypt backups with "age -r <recipient>" on the
+          server, which then holds no secret. "age-decrypt" opens such a backup with the
+          identities in the vault's "age" folder; the destination is written only if the whole
+          file decrypts. Passphrase-protected and ASCII-armored age files are not supported.
         """;
 
     static int Main(string[] args)
@@ -59,7 +78,7 @@ static class Program
             }
             return Run(cli);
         }
-        catch (Exception e) when (e is VaultException or ArgumentException or FormatException or IOException
+        catch (Exception e) when (e is VaultException or YubiVault.Core.Age.AgeException or ArgumentException or FormatException or IOException
                                       or UnauthorizedAccessException or InvalidOperationException)
         {
             Console.Error.WriteLine($"Error: {e.Message}");
@@ -68,7 +87,8 @@ static class Program
     }
 
     static readonly HashSet<string> Commands =
-        ["init", "add", "list", "extract", "remove", "keys", "add-key", "remove-key", "new-recovery-code", "compact", "hide", "pad"];
+        ["init", "add", "list", "extract", "remove", "keys", "add-key", "remove-key", "new-recovery-code", "compact", "hide", "pad",
+         "verify", "emergency-sheet", "age-keygen", "age-recipients", "age-decrypt"];
 
     static int Run(Arguments cli)
     {
@@ -78,6 +98,8 @@ static class Program
         {
             case "init":
                 return Init(VaultFilePath(cli.Positional(0, "vault")), cli);
+            case "emergency-sheet":
+                return WriteEmergencySheet(VaultFilePath(cli.Positional(0, "vault")), cli);
         }
 
         using var vault = Unlock(VaultFilePath(cli.Positional(0, "vault")), cli);
@@ -169,9 +191,59 @@ static class Program
                 Console.WriteLine($"Vault file: {FormatSize(vault.FileSize)}.");
                 return 0;
 
+            case "verify":
+                var report = vault.Verify(Progress("Checking"));
+                Console.WriteLine($"Checked {report.Files} file(s), {FormatSize(report.Bytes)} decrypted.");
+                foreach (string damaged in report.Damaged)
+                    Console.Error.WriteLine($"  DAMAGED: {damaged}");
+                bool recoveryOk = true;
+                if (cli.Flags.Contains("--check-recovery"))
+                {
+                    recoveryOk = vault.CheckRecoveryCode(ReadSecret("Recovery code: "));
+                    Console.WriteLine(recoveryOk ? "The recovery code opens this vault." : "The recovery code does NOT open this vault.");
+                }
+                if (!report.Ok || !recoveryOk)
+                    return 3;
+                Console.WriteLine("The vault can be restored.");
+                return 0;
+
+            case "age-keygen":
+                var (recipient, keyPath) = vault.CreateAgeIdentity(cli.OptionalPositional(1) ?? "backup");
+                Console.Error.WriteLine($"Age identity stored in the vault at {keyPath}. Encrypt backups to:");
+                Console.WriteLine(recipient);
+                return 0;
+
+            case "age-recipients":
+                var recipients = vault.AgeRecipients();
+                if (recipients.Count == 0)
+                    Console.Error.WriteLine($"No age identity in the vault's \"{Vault.AgeFolder}\" folder. Create one with age-keygen.");
+                foreach (var (path, r) in recipients)
+                    Console.WriteLine($"{r}  {path}");
+                return 0;
+
+            case "age-decrypt":
+                vault.DecryptAgeFile(cli.Positional(1, "file.age"), cli.Positional(2, "destination"), cli.Flags.Contains("--overwrite"));
+                Console.WriteLine("Decrypted.");
+                return 0;
+
             default:
                 throw new ArgumentException($"Unknown command \"{cli.Command}\". Run \"yubivault-cli help\".");
         }
+    }
+
+    static int WriteEmergencySheet(string path, Arguments cli)
+    {
+        string sheet = EmergencySheet.Build(Vault.ReadSummary(path), cli.Option("--lang"));
+        if (cli.Option("--out") is string output)
+        {
+            File.WriteAllText(output, sheet);
+            Console.WriteLine($"Emergency sheet written to {Path.GetFullPath(output)}. Print it and write the recovery code on it by hand.");
+        }
+        else
+        {
+            Console.Write(sheet);
+        }
+        return 0;
     }
 
     /// <summary>Adds the vault extension to a name without one.</summary>
