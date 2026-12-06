@@ -456,4 +456,75 @@ Substituir os arquivos existentes?</value>
   <data name="PickVaultDetail" xml:space="preserve">
     <value>Abra um arquivo .yvault, escolha um dos cofres recentes ou crie um novo.</value>
   </data>
+  <data name="RecoveryKit" xml:space="preserve">
+    <value>Kit de recuperação</value>
+  </data>
+  <data name="RecoveryKitTip" xml:space="preserve">
+    <value>Verificar o cofre, testar o código de recuperação, salvar a folha de emergência e abrir backups age</value>
+  </data>
+  <data name="VerifyVault" xml:space="preserve">
+    <value>Verificar cofre</value>
+  </data>
+  <data name="Verifying" xml:space="preserve">
+    <value>Verificando…</value>
+  </data>
+  <data name="Checking" xml:space="preserve">
+    <value>Conferindo…</value>
+  </data>
+  <data name="VerifyOk" xml:space="preserve">
+    <value>Todos os {0} arquivos abrem ({1}). Este cofre pode ser restaurado.</value>
+  </data>
+  <data name="VerifyDamaged" xml:space="preserve">
+    <value>{0} arquivos não puderam ser decifrados:</value>
+  </data>
+  <data name="VerifyDue" xml:space="preserve">
+    <value>Verificação recomendada (a cada 90 dias)</value>
+  </data>
+  <data name="CheckRecoveryCode" xml:space="preserve">
+    <value>Testar código de recuperação</value>
+  </data>
+  <data name="CheckRecoveryCodePrompt" xml:space="preserve">
+    <value>Digite o código de recuperação do seu papel. Nada muda no cofre.</value>
+  </data>
+  <data name="RecoveryCodeRight" xml:space="preserve">
+    <value>Este código de recuperação abre o cofre.</value>
+  </data>
+  <data name="RecoveryCodeWrong" xml:space="preserve">
+    <value>Este código de recuperação não abre o cofre. Confira o que digitou ou gere um código novo em Chaves.</value>
+  </data>
+  <data name="SaveEmergencySheet" xml:space="preserve">
+    <value>Salvar folha de emergência</value>
+  </data>
+  <data name="EmergencySheetFileName" xml:space="preserve">
+    <value>folha-de-emergencia</value>
+  </data>
+  <data name="EmergencySheetSaved" xml:space="preserve">
+    <value>Folha de emergência salva. Imprima, anote onde estão as cópias do cofre e guarde junto do código de recuperação. Ela nunca contém o código.</value>
+  </data>
+  <data name="CreateAgeKey" xml:space="preserve">
+    <value>Criar chave age</value>
+  </data>
+  <data name="CreateAgeKeyPrompt" xml:space="preserve">
+    <value>Nome da nova chave age. Backups cifrados para a chave pública dela só abrem a partir deste cofre.</value>
+  </data>
+  <data name="AgeKeyCreated" xml:space="preserve">
+    <value>Chave pública (copiada para a área de transferência):
+
+{0}
+
+Cifre os backups com: age -r {0}
+A chave privada fica no cofre em {1}.</value>
+  </data>
+  <data name="ChooseAgeFileTitle" xml:space="preserve">
+    <value>Escolha um backup age para restaurar</value>
+  </data>
+  <data name="RestoreAgeBackup" xml:space="preserve">
+    <value>Restaurar backup age</value>
+  </data>
+  <data name="AgeRestored" xml:space="preserve">
+    <value>Restaurado em {0}.</value>
+  </data>
+  <data name="AgeRestoreFailed" xml:space="preserve">
+    <value>O backup não foi restaurado: {0}</value>
+  </data>
 </root>

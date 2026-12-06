@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="AgeTestkit\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\YubiVault.Core\YubiVault.Core.csproj" />
     <ProjectReference Include="..\..\src\YubiVault.Fido2\YubiVault.Fido2.csproj" />
     <ProjectReference Include="..\..\src\YubiVault.YubiKey\YubiVault.YubiKey.csproj" />

@@ -31,6 +31,21 @@ public sealed class AppSettings
     /// <summary>Look for a newer signed release on GitHub when the app starts.</summary>
     public bool CheckForUpdates { get; set; } = true;
 
+    /// <summary>When each vault, by path, last passed a full verify; drives the rehearsal reminder.</summary>
+    public Dictionary<string, DateTime> LastVerified { get; set; } = [];
+
+    /// <summary>Days between rehearsals of a restore before the app reminds the user.</summary>
+    public const int VerifyEveryDays = 90;
+
+    public void RememberVerified(string vaultPath, DateTime whenUtc)
+    {
+        LastVerified[vaultPath] = whenUtc;
+        Save();
+    }
+
+    public bool VerifyDue(string vaultPath, DateTime nowUtc) =>
+        !LastVerified.TryGetValue(vaultPath, out var last) || nowUtc - last > TimeSpan.FromDays(VerifyEveryDays);
+
     public static AppSettings Load()
     {
         try

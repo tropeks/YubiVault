@@ -77,6 +77,22 @@
                                 <TextBlock Text="{x:Static r:Strings.Extract}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
+                        <Button Classes="toolbar" ToolTip.Tip="{x:Static r:Strings.RecoveryKitTip}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ui:SymbolIcon Symbol="Repair" FontSize="16" />
+                                <TextBlock Text="{x:Static r:Strings.RecoveryKit}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="{x:Static r:Strings.VerifyVault}" Click="OnVerify" />
+                                    <MenuItem x:Name="CheckCodeItem" Header="{x:Static r:Strings.CheckRecoveryCode}" Click="OnCheckRecoveryCode" />
+                                    <MenuItem x:Name="SheetItem" Header="{x:Static r:Strings.SaveEmergencySheet}" Click="OnEmergencySheet" />
+                                    <Separator />
+                                    <MenuItem Header="{x:Static r:Strings.CreateAgeKey}" Click="OnCreateAgeKey" />
+                                    <MenuItem Header="{x:Static r:Strings.RestoreAgeBackup}" Click="OnRestoreAge" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
                         <Rectangle Width="1" Height="20" Margin="6,0" VerticalAlignment="Center"
                                    Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
                         <Button x:Name="RenameButton" Classes="toolbar" Padding="8" Click="OnRename"

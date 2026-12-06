@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using YubiVault.Android.Resources;
 using YubiVault.Core;
+using YubiVault.Core.Age;
 
 namespace YubiVault.Android.Views;
 
@@ -115,8 +116,8 @@ sealed class VaultPage : UserControl, IBackHandler
             _folder.Length == 0 ? null : () => Navigate(VaultPath.Parent(_folder)),
             // A hidden vault's keys are fixed, and listing them would give it away.
             _session.Vault.IsHidden
-                ? [Ui.IconButton(Ui.LockIcon, Strings.Lock, Lock)]
-                : [Ui.IconButton(Ui.KeyIcon, Strings.Keys, () => _main.Show(new KeysPage(_main, _session))), Ui.IconButton(Ui.LockIcon, Strings.Lock, Lock)]);
+                ? [KitButton(), Ui.IconButton(Ui.LockIcon, Strings.Lock, Lock)]
+                : [KitButton(), Ui.IconButton(Ui.KeyIcon, Strings.Keys, () => _main.Show(new KeysPage(_main, _session))), Ui.IconButton(Ui.LockIcon, Strings.Lock, Lock)]);
 
         _list.Children.Clear();
         var items = VaultItem.ListFolder(entries, _folder);
@@ -323,6 +324,124 @@ sealed class VaultPage : UserControl, IBackHandler
         }
         await Changed();
         _main.ShowToast(Ui.Format(Strings.EncryptedInfo, added));
+    });
+
+    // ---- Recovery kit ----
+
+    Button KitButton()
+    {
+        var menu = new MenuFlyout();
+        menu.Items.Add(MenuItem(Strings.VerifyVault, Verify));
+        if (!_session.Vault.IsHidden) // both describe the outer vault
+        {
+            menu.Items.Add(MenuItem(Strings.CheckRecoveryCode, CheckRecoveryCode));
+            menu.Items.Add(MenuItem(Strings.SaveEmergencySheet, SaveEmergencySheet));
+        }
+        menu.Items.Add(MenuItem(Strings.CreateAgeKey, CreateAgeKey));
+        menu.Items.Add(MenuItem(Strings.RestoreAgeBackup, RestoreAge));
+        var button = Ui.IconButton(Ui.ShieldLockIcon, Strings.RecoveryKit);
+        button.Flyout = menu;
+        return button;
+    }
+
+    async void Verify() => await Guard(async () =>
+    {
+        var report = await _main.RunAsync(Strings.Verifying, () => _session.Vault.Verify());
+        if (report.Ok)
+            await _main.AlertAsync(Strings.VerifyVault, Ui.Format(Strings.VerifyOk, report.Files, Ui.Size(report.Bytes)));
+        else
+            await _main.AlertAsync(Strings.VerifyVault,
+                Ui.Format(Strings.VerifyDamaged, report.Damaged.Count) + "\n\n" + string.Join("\n", report.Damaged.Take(20)));
+    });
+
+    async void CheckRecoveryCode() => await Guard(async () =>
+    {
+        string? code = await _main.PromptAsync(Strings.CheckRecoveryCode, Strings.CheckRecoveryCodePrompt, secret: true);
+        if (string.IsNullOrWhiteSpace(code))
+            return;
+        bool right;
+        try
+        {
+            right = await _main.RunAsync(Strings.Checking, () => _session.Vault.CheckRecoveryCode(code));
+        }
+        catch (FormatException)
+        {
+            right = false;
+        }
+        await _main.AlertAsync(Strings.CheckRecoveryCode, right ? Strings.RecoveryCodeRight : Strings.RecoveryCodeWrong);
+    });
+
+    async void SaveEmergencySheet() => await Guard(async () =>
+    {
+        string language = System.Globalization.CultureInfo.CurrentUICulture.Name;
+        // The vault is a private working copy here: name the user's document on the sheet instead.
+        var summary = Vault.ReadSummary(_session.WorkingPath) with { FilePath = _session.Document.DisplayName };
+        string folder = _main.NewTempFolder();
+        string path = Path.Combine(folder, _session.Name + "-" + Strings.EmergencySheetFileName + ".txt");
+        try
+        {
+            await File.WriteAllTextAsync(path, EmergencySheet.Build(summary, language));
+            if (await _main.Platform.SaveFileAsAsync(path))
+                await _main.AlertAsync(Strings.SaveEmergencySheet, Strings.EmergencySheetSaved);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    });
+
+    async void CreateAgeKey() => await Guard(async () =>
+    {
+        string? name = await _main.PromptAsync(Strings.CreateAgeKey, Strings.CreateAgeKeyPrompt, "backups");
+        name = name?.Trim();
+        if (string.IsNullOrEmpty(name))
+            return;
+        var (recipient, path) = await _main.RunAsync(Strings.Encrypting, () => _session.Vault.CreateAgeIdentity(name));
+        await Changed();
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(recipient);
+        await _main.AlertAsync(Strings.CreateAgeKey, Ui.Format(Strings.AgeKeyCreated, recipient, path));
+    });
+
+    async void RestoreAge() => await Guard(async () =>
+    {
+        var files = await _main.Platform.PickFilesToAddAsync();
+        if (files.Count == 0)
+            return;
+        string source = files[0];
+        string folder = _main.NewTempFolder();
+        try
+        {
+            string name = Path.GetFileName(source);
+            if (name.EndsWith(".age", StringComparison.OrdinalIgnoreCase) && name.Length > 4)
+                name = name[..^4];
+            string restored = Path.Combine(folder, name);
+            try
+            {
+                await _main.RunAsync(Strings.Decrypting, () => { _session.Vault.DecryptAgeFile(source, restored, overwrite: true); return true; });
+            }
+            catch (AgeException e)
+            {
+                await _main.AlertAsync(Strings.RestoreAgeBackup, Ui.Format(Strings.AgeRestoreFailed, e.Message));
+                return;
+            }
+            if (await _main.Platform.SaveFileAsAsync(restored))
+                _main.ShowToast(MobileStrings.FileSaved);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+            foreach (var file in files)
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
     });
 
     async void Lock() => await Guard(_main.LockAsync);

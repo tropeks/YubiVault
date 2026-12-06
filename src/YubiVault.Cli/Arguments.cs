@@ -3,7 +3,7 @@ namespace YubiVault.Cli;
 /// <summary>Minimal parser: a command, positional arguments, "--flag" switches and "--option value" pairs.</summary>
 sealed class Arguments
 {
-    static readonly HashSet<string> OptionsWithValue = ["--to"];
+    static readonly HashSet<string> OptionsWithValue = ["--to", "--out", "--lang"];
 
     public string? Command { get; private init; }
     public HashSet<string> Flags { get; } = [];
@@ -38,6 +38,8 @@ sealed class Arguments
 
     public string Positional(int index, string name) =>
         index < _positional.Count ? _positional[index] : throw new ArgumentException($"Missing <{name}>. Run \"yubivault-cli help\".");
+
+    public string? OptionalPositional(int index) => index < _positional.Count ? _positional[index] : null;
 
     public IReadOnlyList<string> PositionalFrom(int index, string name) =>
         index < _positional.Count ? _positional.Skip(index).ToList() : throw new ArgumentException($"Missing <{name}>. Run \"yubivault-cli help\".");
