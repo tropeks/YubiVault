@@ -76,10 +76,10 @@ public partial class MainView : UserControl
             else
                 AvailableUpdate = release;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UpdateException
-                                      or System.Text.Json.JsonException)
+        catch (Exception e)
         {
-            // Offline, rate-limited or a release without a valid signature: no update, but say why,
+            // Offline, rate-limited, a release without a valid signature or anything else (this runs
+            // unobserved at start-up): no update, but say why,
             // so a check that keeps failing does not look like "no new version".
             System.Diagnostics.Debug.WriteLine($"Update check: {e.Message}");
             UpdateProblem = e.Message.Length > 0 ? e.Message : e.GetType().Name;

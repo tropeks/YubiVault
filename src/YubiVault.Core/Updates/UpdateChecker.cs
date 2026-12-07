@@ -51,16 +51,19 @@ public sealed class UpdateChecker
     readonly byte[] _publicKey;
     readonly byte[]? _mlDsaPublicKey;
     readonly string _releasesUrl;
+    readonly string? _latestUrl;
 
     public UpdateChecker(HttpClient http)
-        : this(http, ReleasePublicKey, $"https://api.github.com/repos/{Repository}/releases?per_page=20", ReleaseMlDsaPublicKey) { }
+        : this(http, ReleasePublicKey, $"https://api.github.com/repos/{Repository}/releases?per_page=20", ReleaseMlDsaPublicKey,
+            $"https://github.com/{Repository}/releases/latest") { }
 
-    internal UpdateChecker(HttpClient http, byte[] publicKey, string releasesUrl, byte[]? mlDsaPublicKey = null)
+    internal UpdateChecker(HttpClient http, byte[] publicKey, string releasesUrl, byte[]? mlDsaPublicKey = null, string? latestUrl = null)
     {
         _http = http;
         _publicKey = publicKey;
         _mlDsaPublicKey = mlDsaPublicKey;
         _releasesUrl = releasesUrl;
+        _latestUrl = latestUrl;
     }
 
     /// <summary>A client with the headers GitHub asks for.</summary>
@@ -76,6 +79,22 @@ public sealed class UpdateChecker
     /// <exception cref="UpdateException">The newest release is not correctly signed.</exception>
     public async Task<UpdateRelease?> FindNewerAsync(Version current, CancellationToken cancellationToken = default)
     {
+        // First the latest release's files themselves, which are not subject to the GitHub API's limit of
+        // 60 anonymous requests an hour per address: a phone behind a carrier's shared address often
+        // finds that limit used up by others, and then never saw an update. The API, which also sees
+        // pre-releases, is the fallback when there is no latest release.
+        if (_latestUrl is not null)
+        {
+            try
+            {
+                return await FindLatestAsync(current, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // No release marked latest (or one without a checksum list): ask the API.
+            }
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, _releasesUrl);
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -118,6 +137,50 @@ public sealed class UpdateChecker
         string versionText = VersionText(newest.Release.TagName);
         return new UpdateRelease(newest.Version, versionText, newest.Release.HtmlUrl, files);
     }
+
+    /// <summary>
+    /// The release GitHub marks as latest, read from its files only (…/releases/latest/download/…).
+    /// Its version comes from the file names in the signed checksum list.
+    /// </summary>
+    async Task<UpdateRelease?> FindLatestAsync(Version current, CancellationToken cancellationToken)
+    {
+        string download = _latestUrl + "/download/";
+        byte[] sums = await DownloadSmallAsync(download + ChecksumsName, cancellationToken).ConfigureAwait(false);
+        byte[] signature = await DownloadSmallAsync(download + SignatureName, cancellationToken).ConfigureAwait(false);
+        if (_mlDsaPublicKey is not null)
+        {
+            byte[] mlDsaSignature;
+            try
+            {
+                mlDsaSignature = await DownloadSmallAsync(download + MlDsaSignatureName, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                throw new UpdateException("The latest release has no post-quantum signature.");
+            }
+            if (!MlDsaRelease.Verify(_mlDsaPublicKey, sums, mlDsaSignature))
+                throw new UpdateException("The release's checksum list is not signed by the YubiVault post-quantum release key.");
+        }
+        var hashes = VerifyChecksums(sums, signature, _publicKey);
+
+        // Every versioned file name carries the same version (YubiVault-1.2.3-…, yubivault_1.2.3_…).
+        var versions = hashes.Keys
+            .Select(n => VersionInName.Match(n))
+            .Where(m => m.Success)
+            .Select(m => m.Groups[1].Value)
+            .Distinct()
+            .ToList();
+        if (versions.Count != 1 || !TryParseTag(versions[0], out var version))
+            throw new UpdateException("The latest release's checksum list does not name one version.");
+        if (version <= current)
+            return null;
+        var files = hashes.ToDictionary(h => h.Key, h => new UpdateFile(h.Key, download + Uri.EscapeDataString(h.Key), h.Value),
+            StringComparer.Ordinal);
+        return new UpdateRelease(version, versions[0], _latestUrl!, files);
+    }
+
+    static readonly System.Text.RegularExpressions.Regex VersionInName =
+        new(@"^yubivault[-_](\d+\.\d+\.\d+)[-_]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>
     /// Downloads <paramref name="file"/> to <paramref name="destination"/> and checks its hash; on a

@@ -26,4 +26,4 @@ are not affected).
 ## Versions
 
 Tags are `vMAJOR.MINOR.PATCH`. The Android version code is `MAJOR*10000 + MINOR*100 + PATCH`, so minor and
-patch stay below 100. Releases numbered 0.x are marked as pre-releases on GitHub; the apps still offer them.
+patch stay below 100. Releases are not marked as pre-releases, 0.x included: the apps look first at the release GitHub marks as latest (`/releases/latest/download/SHA256SUMS.txt`, outside the API's limit of 60 anonymous requests an hour per address, which a phone behind a carrier's shared address can find used up), and a pre-release is never latest. Leave "Set as the latest release" on when publishing from the web page.

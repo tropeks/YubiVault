@@ -93,6 +93,67 @@ public class UpdateCheckerTests
     }
 
     [Fact]
+    public async Task TheLatestReleaseIsFoundWithoutTheApi()
+    {
+        using var key = NewKey();
+        var (seed, publicKey) = MlDsaRelease.Generate();
+        var server = new FakeGitHub(key, publicKey, latest: true, ("v0.2.0", "0.2.0")) { LatestTag = "v0.2.0", MlDsaSeed = seed };
+        var release = await server.Checker.FindNewerAsync(new Version(0, 1, 2));
+
+        Assert.NotNull(release);
+        Assert.Equal(new Version(0, 2, 0), release.Version);
+        Assert.Equal("0.2.0", release.VersionText);
+        var file = release.Files["YubiVault-0.2.0-win-x64.exe"];
+        Assert.Equal("https://web.test/releases/latest/download/YubiVault-0.2.0-win-x64.exe", file.Url);
+        Assert.DoesNotContain("https://api.test/releases", server.Requests);
+
+        // The download is checked against the signed list, as from the API.
+        string target = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            await server.Checker.DownloadAsync(file, target);
+            Assert.Equal(AppBytes, File.ReadAllBytes(target));
+        }
+        finally
+        {
+            File.Delete(target);
+        }
+
+        Assert.Null(await server.Checker.FindNewerAsync(new Version(0, 2, 0)));
+    }
+
+    [Fact]
+    public async Task TheLatestReleaseMustBeSignedLikeAnyOther()
+    {
+        using var key = NewKey();
+        using var other = NewKey();
+        var (seed, publicKey) = MlDsaRelease.Generate();
+        var server = new FakeGitHub(key, publicKey, latest: true, ("v0.2.0", "0.2.0")) { LatestTag = "v0.2.0", MlDsaSeed = seed };
+
+        server.SigningKey = other;
+        await Assert.ThrowsAsync<UpdateException>(() => server.Checker.FindNewerAsync(new Version(0, 1, 0)));
+        server.SigningKey = key;
+        server.MlDsaSeed = null; // stripped: no falling back to Ed25519 alone, nor to the API
+        var e = await Assert.ThrowsAsync<UpdateException>(() => server.Checker.FindNewerAsync(new Version(0, 1, 0)));
+        Assert.Contains("post-quantum", e.Message);
+        server.MlDsaSeed = seed;
+        server.TamperWithList = true;
+        await Assert.ThrowsAsync<UpdateException>(() => server.Checker.FindNewerAsync(new Version(0, 1, 0)));
+        Assert.DoesNotContain("https://api.test/releases", server.Requests);
+    }
+
+    [Fact]
+    public async Task WithoutALatestReleaseTheApiIsAsked()
+    {
+        using var key = NewKey();
+        var server = new FakeGitHub(key, null, latest: true, ("v0.3.0", "0.3.0")) { LatestTag = null };
+        var release = await server.Checker.FindNewerAsync(new Version(0, 1, 0));
+        Assert.NotNull(release);
+        Assert.Equal(new Version(0, 3, 0), release.Version);
+        Assert.Contains("https://api.test/releases", server.Requests);
+    }
+
+    [Fact]
     public async Task NothingWhenUpToDate()
     {
         using var key = NewKey();
@@ -163,13 +224,23 @@ public class UpdateCheckerTests
         public FakeGitHub(Key trusted, params (string Tag, string FileVersion)[] releases) : this(trusted, null, releases) { }
 
         public FakeGitHub(Key trusted, byte[]? mlDsaPublicKey, params (string Tag, string FileVersion)[] releases)
+            : this(trusted, mlDsaPublicKey, latest: false, releases) { }
+
+        /// <param name="latest">Also serve …/releases/latest/download/, as github.com does (the API stays as a fallback).</param>
+        public FakeGitHub(Key trusted, byte[]? mlDsaPublicKey, bool latest, params (string Tag, string FileVersion)[] releases)
         {
             _trusted = trusted;
             _releases = releases;
             SigningKey = trusted;
             Checker = new UpdateChecker(new HttpClient(this), trusted.PublicKey.Export(KeyBlobFormat.RawPublicKey),
-                "https://api.test/releases", mlDsaPublicKey);
+                "https://api.test/releases", mlDsaPublicKey, latest ? "https://web.test/releases/latest" : null);
         }
+
+        /// <summary>The release that …/releases/latest serves; null answers 404, as when none is marked latest.</summary>
+        public string? LatestTag { get; set; }
+
+        /// <summary>Every URL asked for, in order.</summary>
+        public List<string> Requests { get; } = [];
 
         /// <summary>Seed of the ML-DSA key that signs the list; null leaves the signature out of the release.</summary>
         public byte[]? MlDsaSeed { get; set; }
@@ -185,8 +256,23 @@ public class UpdateCheckerTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string url = request.RequestUri!.ToString();
+            Requests.Add(url);
             byte[] body;
-            if (url == "https://api.test/releases")
+            if (url.StartsWith("https://web.test/releases/latest/download/", StringComparison.Ordinal))
+            {
+                string name = Uri.UnescapeDataString(url[(url.LastIndexOf('/') + 1)..]);
+                if (LatestTag is null || (name == "SHA256SUMS.txt.mldsa.sig" && MlDsaSeed is null))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                byte[] sums = Encoding.UTF8.GetBytes(Sums(_releases.First(r => r.Tag == LatestTag).FileVersion));
+                body = name switch
+                {
+                    "SHA256SUMS.txt" => TamperWithList ? [.. sums, .. "0000000000000000000000000000000000000000000000000000000000000000  extra\n"u8] : sums,
+                    "SHA256SUMS.txt.sig" => SignatureAlgorithm.Ed25519.Sign(SigningKey, sums),
+                    "SHA256SUMS.txt.mldsa.sig" => MlDsaRelease.Sign(MlDsaSeed!, sums),
+                    _ => ServeWrongFile ? "tampered"u8.ToArray() : AppBytes,
+                };
+            }
+            else if (url == "https://api.test/releases")
             {
                 var json = new StringBuilder("[");
                 foreach (var (tag, fileVersion) in _releases)
