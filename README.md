@@ -25,7 +25,7 @@ On the desktop each download is a single self-contained program: no installation
 - **Layered encryption.** Every file is encrypted with AES-256-GCM and then XChaCha20-Poly1305, with independent keys.
 - **Hidden vault (optional).** A second vault can hide inside a vault's file, in space that looks like random padding, with its own password, security key and recovery code. Nobody can tell it is there, even after opening the outer vault.
 - **Recovery kit.** Verify decrypts every file without writing anything, to prove the vault can be restored, and the app reminds you every 90 days. Test your recovery code without changing anything, and save an emergency sheet that lists the vault and its keys, with blanks for where its copies are kept (it never holds the code).
-- **Opens age backups.** The vault can keep an [age](https://age-encryption.org) private key: servers encrypt their backups to its public key with the standard `age` tool, and only someone who unlocks the vault with their security key can restore them.
+- **Opens age backups.** The vault can keep an [age](https://age-encryption.org) private key: servers encrypt their backups to its public key with the standard `age` tool, and only someone who unlocks the vault with their security key can restore them. New keys are post-quantum (ML-KEM-768 + X25519), so a backup stolen today stays closed even to a future quantum computer.
 - **Locks itself.** After a few minutes without use, when you lock Windows, and on Android as soon as you leave the app. Decrypted copies of opened files are wiped.
 - **Works like a folder.** Drag files and folders in, double-click to open, extract, rename and delete. `.yvault` files open with YubiVault from Explorer, Finder or the Linux file manager.
 - **Android.** Opens and creates vaults on the phone or on Google Drive, OneDrive and Dropbox, and writes changes straight back. Remembers recent vaults, with a dark or light look and a language choice on the start page.
@@ -85,10 +85,18 @@ The app is not on Google Play yet.
 - **Key wrapping.** The vault's master key is wrapped once for each security key and once for the recovery code, so keys can be added or removed without re-encrypting anything.
 - **Layered encryption.** Every file goes through AES-256-GCM and then XChaCha20-Poly1305, with independent keys derived by HKDF-SHA256. A future break in one algorithm is not enough to expose your data.
 - **Updates.** Each release carries `SHA256SUMS.txt` and an Ed25519 signature of it, `SHA256SUMS.txt.sig`, made with the project's release key. The apps hold the public key and install only a file whose hash is in a correctly signed list, under a name that carries the new version, so a hacked GitHub account or download mirror cannot push a modified or older build. You can check a download by hand with `openssl pkeyutl -verify -pubin -inkey docs/update-public-key.pem -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig`.
-- **age backups.** `age-keygen` stores a new X25519 age identity as a file under `age/` inside the vault and prints its public key (`age1…`). `age-decrypt` and the app's Restore age backup read any age v1 file encrypted to it, checked against the official age test vectors. Passphrase-encrypted and ASCII-armored age files are not supported.
+- **age backups.** `age-keygen` stores a new age identity as a file under `age/` inside the vault and prints its public key. The identity is post-quantum, the hybrid ML-KEM-768 + X25519 type of age 1.3 (`age1pq1…`, so servers need age 1.3 or later); `age-keygen --x25519` makes a classic X25519 one (`age1…`) for older age. `age-decrypt` and the app's Restore age backup read any age v1 file encrypted to either kind, checked against the official age test vectors. Passphrase-encrypted and ASCII-armored age files are not supported.
 - **Hidden vault.** It lives in random padding that every vault file can carry, so without its password a vault with a hidden vault looks like one without. This protects against someone who sees one copy of the file, not against someone who compares copies over time, such as a cloud drive's version history.
 
 The file format is described in [docs/format.md](docs/format.md).
+
+## Quantum computers
+
+Everything inside a vault is protected by symmetric cryptography only (256-bit keys, AES-256-GCM, XChaCha20-Poly1305, HKDF-SHA256, Argon2id), which a quantum computer does not break: Grover's algorithm at most halves the strength, leaving 128 bits. The parts that rely on public-key cryptography are:
+
+- **age backups:** post-quantum by default (above). Backups already encrypted to a classic `age1…` key can be opened by whoever keeps a copy until a quantum computer exists: switch the servers to a new `age1pq1…` key and let the old copies expire.
+- **The security key's channel:** FIDO2 encrypts the hmac-secret exchange between the app and the key with P-256 ECDH (CTAP's PIN protocol), which has no post-quantum version yet. Someone who records that USB or NFC traffic during an unlock, and later has both a quantum computer and a copy of the vault file, could recover the vault's key.
+- **Update signatures:** Ed25519, which a quantum computer could forge. The apps are ready to also require an ML-DSA-65 signature (`SHA256SUMS.txt.mldsa.sig`, see [docs/releasing.md](docs/releasing.md)); that starts with the release that carries the post-quantum release key.
 
 ## Requirements
 
@@ -113,7 +121,7 @@ The file format is described in [docs/format.md](docs/format.md).
 
 ## Built with
 
-C# and .NET 10, [Avalonia](https://avaloniaui.net/) for the interface on the desktop and on Android (with [FluentAvalonia](https://github.com/amwx/FluentAvalonia) on the desktop), the [official Yubico .NET SDK](https://github.com/Yubico/Yubico.NET.SDK), a small CTAP2 client of its own for Android, [NSec](https://nsec.rocks/) (libsodium) for XChaCha20-Poly1305 and Argon2id, and the operating system's native cryptography for AES-256-GCM.
+C# and .NET 10, [Avalonia](https://avaloniaui.net/) for the interface on the desktop and on Android (with [FluentAvalonia](https://github.com/amwx/FluentAvalonia) on the desktop), the [official Yubico .NET SDK](https://github.com/Yubico/Yubico.NET.SDK), a small CTAP2 client of its own for Android, [NSec](https://nsec.rocks/) (libsodium) for XChaCha20-Poly1305, Argon2id and X25519, [BouncyCastle](https://www.bouncycastle.org/) for ML-KEM-768 and SHA-3 (in managed code, so they work on every platform), and the operating system's native cryptography for AES-256-GCM.
 
 The screenshots in [docs/screenshots](docs/screenshots) are rendered from the app itself, with sample files.
 

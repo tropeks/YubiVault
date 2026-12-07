@@ -41,7 +41,8 @@ public class AgeTests
                 case "armored": skip |= value == "yes"; break;
             }
         }
-        skip |= identities.Any(i => !i.StartsWith("AGE-SECRET-KEY-1", StringComparison.Ordinal));
+        skip |= identities.Any(i => !i.StartsWith("AGE-SECRET-KEY-1", StringComparison.Ordinal)
+                                    && !i.StartsWith("AGE-SECRET-KEY-PQ-1", StringComparison.Ordinal));
         if (compressed == "zlib")
         {
             using var z = new ZLibStream(new MemoryStream(body), CompressionMode.Decompress);
@@ -58,7 +59,7 @@ public class AgeTests
     {
         var vector = Load(name);
         if (vector.Skip)
-            return; // passphrase, armor or post-quantum identities: not handled by YubiVault
+            return; // passphrase, armor, or identities of other kinds (plugins): not handled by YubiVault
         var identities = vector.Identities.Select(AgeIdentity.Parse).ToList();
         using var output = new MemoryStream();
         AgeFailure? failure = null;
@@ -85,9 +86,50 @@ public class AgeTests
     }
 
     [Fact]
-    public void IdentityFileRoundTrips()
+    public void NewIdentitiesArePostQuantum()
     {
         using var identity = AgeIdentity.Generate();
+        Assert.True(identity.IsPostQuantum);
+        Assert.StartsWith("age1pq1", identity.Recipient);
+        string file = identity.ToIdentityFile(new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc));
+        Assert.Contains("\nAGE-SECRET-KEY-PQ-1", file);
+        var parsed = AgeIdentity.ParseFile(file);
+        Assert.Single(parsed);
+        Assert.True(parsed[0].IsPostQuantum);
+        Assert.Equal(identity.Recipient, parsed[0].Recipient);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FilesForEitherKindOfRecipientOpen(bool postQuantum)
+    {
+        using var identity = AgeIdentity.Generate(postQuantum);
+        using var other = AgeIdentity.Generate(!postQuantum);
+        byte[] plaintext = RandomNumberGenerator.GetBytes(150_000);
+        byte[] file = AgeTestEncryptor.Encrypt(plaintext, identity.Recipient);
+        using var output = new MemoryStream();
+        AgeDecryptor.Decrypt(new MemoryStream(file), output, [other, identity]);
+        Assert.Equal(plaintext, output.ToArray());
+        var e = Assert.Throws<AgeException>(() => AgeDecryptor.Decrypt(new MemoryStream(file), Stream.Null, [other]));
+        Assert.Equal(AgeFailure.NoMatch, e.Failure);
+    }
+
+    [Fact]
+    public void KnownHybridIdentityHasKnownRecipient()
+    {
+        // The identity of the testkit's "hybrid" vector; the recipient is ML-KEM-768's key and X25519's.
+        using var identity = AgeIdentity.Parse("AGE-SECRET-KEY-PQ-1HZLGZUPT4ETPKDEV8HSGFDCYZ4E522W0A7PU2LHT8EH9W6YLNC3SW78XKG");
+        Assert.True(identity.IsPostQuantum);
+        Assert.StartsWith("age1pq1", identity.Recipient);
+        Assert.Throws<FormatException>(() => AgeIdentity.Parse("age-secret-key-pq-1hzlgzupt4etpkdev8hsgfdcyz4e522w0a7pu2lht8eh9w6ylnc3sw78xkg"));
+    }
+
+    [Fact]
+    public void IdentityFileRoundTrips()
+    {
+        using var identity = AgeIdentity.Generate(postQuantum: false);
+        Assert.False(identity.IsPostQuantum);
         Assert.StartsWith("age1", identity.Recipient);
         string file = identity.ToIdentityFile(new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc));
         var parsed = AgeIdentity.ParseFile(file);

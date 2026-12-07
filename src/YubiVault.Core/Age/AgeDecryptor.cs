@@ -41,6 +41,7 @@ public static class AgeDecryptor
     const int MaxHeaderBytes = 1 << 20;
 
     static readonly byte[] X25519Info = "age-encryption.org/v1/X25519"u8.ToArray();
+    static readonly byte[] HybridInfo = "age-encryption.org/mlkem768x25519"u8.ToArray();
     static readonly NSec.Cryptography.ChaCha20Poly1305 ChaCha = AeadAlgorithm.ChaCha20Poly1305;
     static readonly KeyAgreementAlgorithm X25519 = KeyAgreementAlgorithm.X25519;
 
@@ -149,13 +150,44 @@ public static class AgeDecryptor
             x25519.Add((share, stanza.Body));
         }
 
-        foreach (var identity in identities)
+        var hybrid = new List<(byte[] Enc, byte[] Body)>();
+        foreach (var stanza in stanzas.Where(s => s.Type == "mlkem768x25519"))
+        {
+            if (stanza.Args.Length != 1)
+                throw new AgeException(AgeFailure.Header, "An mlkem768x25519 stanza must have exactly one argument.");
+            byte[]? enc = DecodeBase64(stanza.Args[0]);
+            if (enc is not { Length: MlKem768X25519.CiphertextSize })
+                throw new AgeException(AgeFailure.Header, "An mlkem768x25519 stanza has an invalid share.");
+            if (stanza.Body.Length != FileKeySize + TagSize)
+                throw new AgeException(AgeFailure.Header, "An mlkem768x25519 stanza has a body of the wrong size.");
+            hybrid.Add((enc, stanza.Body));
+        }
+
+        foreach (var identity in identities.Where(i => i.Hybrid is not null))
+        {
+            foreach (var (enc, body) in hybrid)
+            {
+                byte[]? fileKey;
+                try
+                {
+                    fileKey = MlKem768X25519.OpenBase(identity.Hybrid!, enc, HybridInfo, [], body);
+                }
+                catch (CryptographicException)
+                {
+                    throw new AgeException(AgeFailure.Header, "An mlkem768x25519 stanza has an invalid share.");
+                }
+                if (fileKey is not null)
+                    return fileKey;
+            }
+        }
+
+        foreach (var identity in identities.Where(i => i.Key is not null))
         {
             byte[] ourPublic = identity.PublicKeyBytes;
             foreach (var (share, body) in x25519)
             {
                 var theirPublic = PublicKey.Import(X25519, share, KeyBlobFormat.RawPublicKey);
-                using var secret = X25519.Agree(identity.Key, theirPublic)
+                using var secret = X25519.Agree(identity.Key!, theirPublic)
                     ?? throw new AgeException(AgeFailure.Header, "An X25519 stanza has an invalid share.");
                 byte[] wrapKey = new byte[32];
                 KeyDerivationAlgorithm.HkdfSha256.DeriveBytes(secret, [.. share, .. ourPublic], X25519Info, wrapKey);

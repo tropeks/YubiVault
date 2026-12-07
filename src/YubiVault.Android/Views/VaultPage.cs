@@ -43,6 +43,9 @@ sealed record VaultItem(string Name, string Path, bool IsFolder, long Size, Date
 /// <summary>The unlocked vault: browse folders, open, save, rename and delete files, add new ones, lock.</summary>
 sealed class VaultPage : UserControl, IBackHandler
 {
+    // Vaults whose age key upgrade was already offered in this run, so it is asked once, not on every open.
+    static readonly HashSet<string> AgeUpgradeOffered = [];
+
     readonly MainView _main;
     readonly VaultSession _session;
     readonly StackPanel _list = new() { Margin = new Thickness(8, 0, 8, 104), Spacing = 2 };
@@ -86,7 +89,11 @@ sealed class VaultPage : UserControl, IBackHandler
         dock.Children.Add(new Panel { Children = { scroller, fab } });
         Content = dock;
         Refresh();
+        if (_ageNeedsUpgrade && AgeUpgradeOffered.Add(_session.Vault.FilePath + (_session.Vault.IsHidden ? "|hidden" : "")))
+            Avalonia.Threading.Dispatcher.UIThread.Post(UpgradeAge);
     }
+
+    bool _ageNeedsUpgrade;
 
     public bool OnBack()
     {
@@ -108,6 +115,7 @@ sealed class VaultPage : UserControl, IBackHandler
     void Refresh()
     {
         var entries = _session.Vault.Entries;
+        _ageNeedsUpgrade = _session.Vault.AgeNeedsUpgrade();
         if (_folder.Length > 0 && !entries.Any(e => VaultPath.IsWithin(e.Path, _folder)))
             _folder = ""; // the folder was emptied, renamed or deleted
         _topBar.Content = Ui.TopBar(
@@ -339,6 +347,8 @@ sealed class VaultPage : UserControl, IBackHandler
         }
         menu.Items.Add(MenuItem(Strings.CreateAgeKey, CreateAgeKey));
         menu.Items.Add(MenuItem(Strings.RestoreAgeBackup, RestoreAge));
+        if (_ageNeedsUpgrade)
+            menu.Items.Add(MenuItem(Strings.UpgradeAgeKey, UpgradeAge));
         var button = Ui.IconButton(Ui.ShieldLockIcon, Strings.RecoveryKit);
         button.Flyout = menu;
         return button;
@@ -400,7 +410,18 @@ sealed class VaultPage : UserControl, IBackHandler
         await Changed();
         if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
             await clipboard.SetTextAsync(recipient);
-        await _main.AlertAsync(Strings.CreateAgeKey, Ui.Format(Strings.AgeKeyCreated, recipient, path));
+        await _main.AlertAsync(Strings.CreateAgeKey, Ui.Format(Strings.AgeKeyCreated, AgeIdentity.Abbreviate(recipient), path));
+    });
+
+    async void UpgradeAge() => await Guard(async () =>
+    {
+        if (!await _main.ConfirmAsync(Strings.UpgradeAgeKeyPrompt, Strings.UpgradeAgeKeyYes, Strings.UpgradeAgeKey))
+            return;
+        var (recipient, path) = await _main.RunAsync(Strings.Encrypting, () => _session.Vault.UpgradeAgeIdentity());
+        await Changed();
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(recipient);
+        await _main.AlertAsync(Strings.UpgradeAgeKey, Ui.Format(Strings.AgeKeyUpgraded, AgeIdentity.Abbreviate(recipient), path));
     });
 
     async void RestoreAge() => await Guard(async () =>

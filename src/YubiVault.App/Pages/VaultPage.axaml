@@ -90,6 +90,7 @@
                                     <Separator />
                                     <MenuItem Header="{x:Static r:Strings.CreateAgeKey}" Click="OnCreateAgeKey" />
                                     <MenuItem Header="{x:Static r:Strings.RestoreAgeBackup}" Click="OnRestoreAge" />
+                                    <MenuItem x:Name="UpgradeAgeItem" Header="{x:Static r:Strings.UpgradeAgeKey}" Click="OnUpgradeAge" IsVisible="False" />
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
