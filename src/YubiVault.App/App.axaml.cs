@@ -18,8 +18,9 @@ public partial class App : Application
         {
             var settings = AppSettings.Load();
             Localization.Apply(settings.Language);
-            // A vault passed on the command line (e.g. a double-clicked .yvault file) is selected right away.
-            string? vault = desktop.Args?.FirstOrDefault(Vault.Exists);
+            // A vault passed on the command line (e.g. a double-clicked .yvault file) is selected right away;
+            // one that cannot be read says why on the start page instead of being dropped.
+            string? vault = FileFromArguments(desktop.Args ?? []);
             var window = new MainWindow(settings, vault);
             desktop.MainWindow = window;
 
@@ -40,5 +41,28 @@ public partial class App : Application
             };
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// The file the system asked to open: the first argument that is not an option, as a full path. Some
+    /// launchers pass a file:// URI rather than a path.
+    /// </summary>
+    internal static string? FileFromArguments(IEnumerable<string> args)
+    {
+        foreach (string arg in args)
+        {
+            if (string.IsNullOrWhiteSpace(arg) || arg.StartsWith('-'))
+                continue;
+            try
+            {
+                string path = arg.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(arg, UriKind.Absolute, out var uri)
+                    ? uri.LocalPath : arg;
+                return System.IO.Path.GetFullPath(path);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or System.IO.PathTooLongException)
+            {
+            }
+        }
+        return null;
     }
 }
