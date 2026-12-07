@@ -56,6 +56,8 @@ jobs:
           New-Item -ItemType Directory upload | Out-Null
           Compress-Archive dist/* "upload/YubiVault-$version-win-x64.zip"
           Copy-Item out/app/YubiVault.exe "upload/YubiVault-$version-win-x64.exe"
+          # The installer (per user, Start menu, .yvault files, uninstall from Settings > Apps).
+          ./packaging/windows/package.ps1 $version out/app out/cli upload
 
       - uses: actions/upload-artifact@v4
         with:

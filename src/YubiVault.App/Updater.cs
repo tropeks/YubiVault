@@ -10,13 +10,14 @@ namespace YubiVault.App;
 
 /// <summary>
 /// Installs a signed release over the running app, in the way that fits how it was installed:
-/// the portable Windows .exe and the Linux binary replace themselves, the .deb and .rpm packages go
-/// through the system's package tool (which asks for the administrator password), and the macOS
-/// .app bundle is swapped for the new one. The app then restarts.
+/// the portable Windows .exe and the Linux binary replace themselves, a copy installed with the Windows
+/// .msi runs the new .msi once it has closed, the .deb, .rpm and pacman packages go through the
+/// system's package tool (which asks for the administrator password), and the macOS .app bundle is
+/// swapped for the new one. The app then restarts.
 /// </summary>
 static class Updater
 {
-    enum Kind { WindowsExe, LinuxBinary, LinuxDeb, LinuxRpm, MacApp, None }
+    enum Kind { WindowsExe, WindowsMsi, LinuxBinary, LinuxDeb, LinuxRpm, LinuxPacman, MacApp, None }
 
     const string OldSuffix = ".old";
 
@@ -33,6 +34,19 @@ static class Updater
     /// <summary>The program to start after an update; the Windows .exe changes name with the version.</summary>
     static string _restartPath = "";
 
+    /// <summary>Where the Windows .msi installs the app (per user, no administrator rights).</summary>
+    static string MsiInstalledExe => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "YubiVault", "YubiVault.exe");
+
+    /// <summary>
+    /// Where a downloaded .msi waits for the app to close; outside the download folder, which
+    /// <see cref="InstallAsync"/> removes. The next start removes it.
+    /// </summary>
+    static string MsiWaitingFolder => Path.Combine(Path.GetTempPath(), "yubivault-update-msi");
+
+    /// <summary>The .msi to run once the app has closed, set by <see cref="InstallAsync"/>.</summary>
+    static string _pendingMsi = "";
+
     /// <summary>The portable Windows .exe as released, e.g. YubiVault-1.2.3-win-x64.exe.</summary>
     static readonly System.Text.RegularExpressions.Regex VersionedExe =
         new(@"^YubiVault-\d+\.\d+\.\d+-win-x64\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -46,17 +60,37 @@ static class Updater
         if (exe.Length == 0 || Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             return Kind.None;
         if (OperatingSystem.IsWindows())
-            return RuntimeInformation.OSArchitecture == Architecture.X64 ? Kind.WindowsExe : Kind.None;
+        {
+            if (RuntimeInformation.OSArchitecture != Architecture.X64)
+                return Kind.None;
+            return string.Equals(exe, MsiInstalledExe, StringComparison.OrdinalIgnoreCase) ? Kind.WindowsMsi : Kind.WindowsExe;
+        }
         if (OperatingSystem.IsMacOS())
             return exe.EndsWith(".app/Contents/MacOS/YubiVault", StringComparison.Ordinal) ? Kind.MacApp : Kind.None;
         if (OperatingSystem.IsLinux())
         {
             if (exe == "/usr/bin/yubivault")
                 return File.Exists("/var/lib/dpkg/info/yubivault.list") ? Kind.LinuxDeb
+                    : IsPacmanPackage() ? Kind.LinuxPacman
                     : File.Exists("/usr/bin/rpm") ? Kind.LinuxRpm : Kind.None;
             return Kind.LinuxBinary;
         }
         return Kind.None;
+    }
+
+    /// <summary>Whether pacman installed /usr/bin/yubivault (its database keeps a folder per package, yubivault-x.y.z-1).</summary>
+    static bool IsPacmanPackage()
+    {
+        try
+        {
+            return Directory.Exists("/var/lib/pacman/local")
+                && Directory.EnumerateDirectories("/var/lib/pacman/local", "yubivault-*")
+                    .Any(d => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(d), @"^yubivault-\d"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The release file this copy installs from, or null if the release has none for it.</summary>
@@ -67,9 +101,11 @@ static class Updater
         string? name = Install switch
         {
             Kind.WindowsExe => $"YubiVault-{v}-win-x64.exe",
+            Kind.WindowsMsi => $"YubiVault-{v}-win-x64.msi",
             Kind.LinuxBinary => $"YubiVault-{v}-linux-{(arm ? "arm64" : "x64")}.tar.gz",
             Kind.LinuxDeb => $"yubivault_{v}_{(arm ? "arm64" : "amd64")}.deb",
             Kind.LinuxRpm => $"yubivault-{v}-1.{(arm ? "aarch64" : "x86_64")}.rpm",
+            Kind.LinuxPacman => $"yubivault-{v}-1-{(arm ? "aarch64" : "x86_64")}.pkg.tar.zst",
             Kind.MacApp => $"YubiVault-{v}-osx-{(arm ? "arm64" : "x64")}.zip",
             _ => null,
         };
@@ -91,6 +127,11 @@ static class Updater
                         File.Delete(old);
                 }
                 File.Delete(Path.Combine(Path.GetDirectoryName(ExePath)!, CliName + OldSuffix));
+            }
+            else if (Install == Kind.WindowsMsi)
+            {
+                if (Directory.Exists(MsiWaitingFolder))
+                    Directory.Delete(MsiWaitingFolder, recursive: true);
             }
             else if (Install == Kind.MacApp)
             {
@@ -130,8 +171,15 @@ static class Updater
                 case Kind.LinuxDeb:
                     RunAsAdmin("dpkg", "-i", download);
                     break;
+                case Kind.WindowsMsi:
+                    _pendingMsi = Path.Combine(Directory.CreateDirectory(MsiWaitingFolder).FullName, file.Name);
+                    File.Copy(download, _pendingMsi, overwrite: true);
+                    break;
                 case Kind.LinuxRpm:
                     RunAsAdmin("rpm", "-U", download);
+                    break;
+                case Kind.LinuxPacman:
+                    RunAsAdmin("pacman", "-U", "--noconfirm", download);
                     break;
                 case Kind.MacApp:
                     InstallMacBundle(download, work);
@@ -166,6 +214,8 @@ static class Updater
             {
                 if (Install == Kind.MacApp)
                     Process.Start("open", ["-n", MacBundle]);
+                else if (Install == Kind.WindowsMsi)
+                    StartMsiAfterExit();
                 else
                     Process.Start(new ProcessStartInfo(_restartPath) { UseShellExecute = false });
                 return null;
@@ -177,6 +227,22 @@ static class Updater
             }
         }
         return error;
+    }
+
+    /// <summary>
+    /// Runs the downloaded .msi once this app has closed (Windows cannot replace a running program, and
+    /// the installer would otherwise ask to close it), then starts the installed app. /passive shows
+    /// only a progress bar; the install is per user, so nothing asks for an administrator.
+    /// </summary>
+    static void StartMsiAfterExit()
+    {
+        // cmd /s keeps the quotes inside the outer pair; ping is the wait that works without a console.
+        string script = $"ping -n 4 127.0.0.1 >nul & msiexec /i \"{_pendingMsi}\" /passive /norestart & start \"\" \"{_restartPath}\"";
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/d /s /c \"{script}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
     }
 
     /// <summary>

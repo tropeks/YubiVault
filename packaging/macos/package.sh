@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds YubiVault-<version>-<rid>.zip holding YubiVault.app and yubivault-cli.
-# Runs on macOS (needs sips, iconutil and codesign).
+# Builds YubiVault-<version>-<rid>.dmg (the installer: drag YubiVault.app to Applications) and
+# YubiVault-<version>-<rid>.zip (the same files; the app updates itself from it), each holding
+# YubiVault.app and yubivault-cli. Runs on macOS (needs sips, iconutil, codesign and hdiutil).
 # Usage: packaging/macos/package.sh <version> <rid> <app publish dir> <cli publish dir>
 set -eu
 
@@ -42,3 +43,9 @@ codesign --force --sign - "$stage/yubivault-cli"
 
 ditto -c -k --keepParent "$stage" "$name.zip"
 echo "$name.zip"
+
+# The disk image adds the usual shortcut to /Applications, to drag the app onto.
+ln -s /Applications "$stage/Applications"
+hdiutil create -volname "YubiVault $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$name.dmg" >/dev/null
+rm "$stage/Applications"
+echo "$name.dmg"

@@ -1,4 +1,4 @@
-# .deb and .rpm packages, built by package.sh with nfpm from a staged tree in ./pkgroot.
+# .deb, .rpm and pacman packages, built by package.sh with nfpm from a staged tree in ./pkgroot.
 name: yubivault
 version: ${VERSION}
 arch: ${ARCH}
@@ -34,6 +34,9 @@ contents:
     dst: /usr/share/licenses/yubivault/LICENSE
     packager: rpm
   - src: pkgroot/LICENSE
+    dst: /usr/share/licenses/yubivault/LICENSE
+    packager: archlinux
+  - src: pkgroot/LICENSE
     dst: /usr/share/doc/yubivault/copyright
     packager: deb
 
@@ -54,3 +57,10 @@ overrides:
       - libX11
       - libICE
       - libSM
+  archlinux:
+    depends:
+      - icu
+      - fontconfig
+      - libx11
+      - libice
+      - libsm
