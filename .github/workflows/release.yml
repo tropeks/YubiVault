@@ -208,7 +208,9 @@ jobs:
           # And its post-quantum half (ML-DSA-65). The signer fails if the apps require it and the secret
           # is missing or does not match their key, and skips it while neither exists.
           dotnet "$RUNNER_TEMP/signer/ReleaseSigner.dll" sign SHA256SUMS.txt SHA256SUMS.txt.mldsa.sig
-          case "$version" in 0.*) prerelease=--prerelease ;; *) prerelease= ;; esac
+          # Not marked pre-release, not even 0.x: the apps look first at the release GitHub marks latest
+          # (…/releases/latest/download/, outside the API's rate limit), which skips pre-releases.
+          prerelease=
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Already published from the web page: attach the files to it.
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber *

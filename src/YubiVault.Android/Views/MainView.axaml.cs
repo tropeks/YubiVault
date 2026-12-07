@@ -59,6 +59,9 @@ public partial class MainView : UserControl
     /// <summary>A newer signed release with an APK, once the start-up check found one.</summary>
     internal UpdateRelease? AvailableUpdate { get; private set; }
 
+    /// <summary>Why the start-up check offers no update, when it failed; shown on the start page.</summary>
+    internal string? UpdateProblem { get; private set; }
+
     static string ApkName(UpdateRelease release) => $"YubiVault-{release.VersionText}-android.apk";
 
     async Task CheckForUpdateAsync()
@@ -66,18 +69,23 @@ public partial class MainView : UserControl
         try
         {
             var release = await _updates.FindNewerAsync(Platform.AppVersion);
-            if (release is null || !release.Files.ContainsKey(ApkName(release)))
+            if (release is null)
                 return;
-            AvailableUpdate = release;
-            if (PageHost.Content is StartPage start)
-                start.ShowUpdate(release);
+            if (!release.Files.ContainsKey(ApkName(release)))
+                UpdateProblem = Ui.Format(Strings.UpdateNoFile, release.VersionText);
+            else
+                AvailableUpdate = release;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UpdateException
-                                      or System.Text.Json.JsonException)
+        catch (Exception e)
         {
-            // Offline, rate-limited or a release without a valid signature: simply no update offered.
+            // Offline, rate-limited, a release without a valid signature or anything else (this runs
+            // unobserved at start-up): no update, but say why,
+            // so a check that keeps failing does not look like "no new version".
             System.Diagnostics.Debug.WriteLine($"Update check: {e.Message}");
+            UpdateProblem = e.Message.Length > 0 ? e.Message : e.GetType().Name;
         }
+        if (PageHost.Content is StartPage start)
+            start.ShowUpdate(AvailableUpdate);
     }
 
     /// <summary>Downloads and verifies the APK, then hands it to the system installer.</summary>

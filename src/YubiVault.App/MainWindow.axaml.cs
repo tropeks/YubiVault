@@ -107,22 +107,33 @@ public partial class MainWindow : Window
     /// <summary>A newer signed release this copy can install, once the start-up check found one.</summary>
     public UpdateRelease? AvailableUpdate { get; private set; }
 
+    /// <summary>Why the start-up check found no update it can offer, when it failed; shown on the start page.</summary>
+    public string? UpdateProblem { get; private set; }
+
     async Task CheckForUpdateAsync()
     {
         try
         {
             var release = await _updates.FindNewerAsync(Updater.CurrentVersion);
-            if (release is null || Updater.FileFor(release) is null)
+            if (release is null)
                 return;
-            AvailableUpdate = release;
-            if (Host.Content is StartPage start)
-                start.ShowUpdate(release);
+            if (Updater.FileFor(release) is null)
+                UpdateProblem = Localization.Format(Strings.UpdateNoFile, release.VersionText);
+            else
+                AvailableUpdate = release;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UpdateException
-                                      or System.Text.Json.JsonException)
+        catch (Exception e)
         {
-            // Offline, rate-limited or a release without a valid signature: simply no update offered.
+            // Offline, rate-limited, a release without a valid signature or anything else (this runs
+            // unobserved at start-up): no update, but say why,
+            // so a check that keeps failing does not look like "no new version".
             System.Diagnostics.Trace.WriteLine($"Update check: {e.Message}");
+            UpdateProblem = Dialogs.Describe(e);
+        }
+        if (Host.Content is StartPage start)
+        {
+            start.ShowUpdate(AvailableUpdate);
+            start.ShowUpdateProblem(UpdateProblem);
         }
     }
 
