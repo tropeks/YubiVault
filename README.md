@@ -4,7 +4,7 @@
 
 A portable vault that encrypts files and folders and only opens them with your **YubiKey** or other FIDO2 security key. It runs on Windows, Linux, macOS and Android, and a vault made on one opens on all the others.
 
-On the desktop each download is a single self-contained program: no installation and no administrator rights, so it can live on a USB stick. Linux also has `.deb` and `.rpm` packages, and macOS a ready-to-use `YubiVault.app`. On Android, hold the key to the back of the phone (NFC) or plug it in (USB).
+On the desktop there are installers (Windows `.msi`, macOS `.dmg`, Linux `.deb`, `.rpm` and pacman packages), and each program also comes as a single self-contained file that needs no installation and no administrator rights, so it can live on a USB stick. On Android, hold the key to the back of the phone (NFC) or plug it in (USB).
 
 > **Status:** early preview (0.x). Keep a copy of anything important outside the vault until 1.0.
 
@@ -29,7 +29,7 @@ On the desktop each download is a single self-contained program: no installation
 - **Locks itself.** After a few minutes without use, when you lock Windows, and on Android as soon as you leave the app. Decrypted copies of opened files are wiped.
 - **Works like a folder.** Drag files and folders in, double-click to open, extract, rename and delete. `.yvault` files open with YubiVault from Explorer, Finder or the Linux file manager.
 - **Android.** Opens and creates vaults on the phone or on Google Drive, OneDrive and Dropbox, and writes changes straight back. Remembers recent vaults, with a dark or light look and a language choice on the start page.
-- **Signed updates in one click.** At start-up the app looks for a newer release on GitHub and offers it. One click downloads it, checks the release's signature and installs it, then restarts: the portable `.exe` and the Linux binary replace themselves, `.deb` and `.rpm` go through the package tool (asking for the administrator password), the macOS app swaps its bundle, and Android opens the system installer. The check can be turned off on the start page.
+- **Signed updates in one click.** At start-up the app looks for a newer release on GitHub and offers it. One click downloads it, checks the release's signature and installs it, then restarts: the portable `.exe` and the Linux binary replace themselves, the Windows installer runs the new `.msi` once the app closes, `.deb`, `.rpm` and pacman go through the package tool (asking for the administrator password), the macOS app swaps its bundle, and Android opens the system installer. The check can be turned off on the start page.
 - **11 languages.** English, Chinese (Simplified and Traditional), Hindi, Spanish, French, Arabic, Bengali, Portuguese, Russian and Japanese, chosen automatically or by hand.
 
 <p align="center">
@@ -40,19 +40,21 @@ On the desktop each download is a single self-contained program: no installation
 
 ### Windows
 
-1. Download `YubiVault-<version>-win-x64.zip` from [Releases](../../releases) and unzip it anywhere, even a USB stick.
-2. Run `YubiVault.exe`, click **Create a new vault...**, pick a folder and a name, and follow Windows' prompts for your security key's PIN and a touch.
+1. Download `YubiVault-<version>-win-x64.msi` from [Releases](../../releases) and open it. It installs for your user only, without administrator rights: YubiVault in the Start menu, `.yvault` files opening with it, and `yubivault-cli` on your `PATH`. **Settings > Apps** uninstalls it (your vaults stay). Windows SmartScreen may warn that the publisher is unknown: **More info > Run anyway**.
+   Portable instead: download `YubiVault-<version>-win-x64.zip`, unzip it anywhere, even a USB stick, and run `YubiVault.exe`.
+2. Open YubiVault, click **Create a new vault...**, pick a folder and a name, and follow Windows' prompts for your security key's PIN and a touch.
 3. Print or write down the recovery code it shows. It is the only way in if you lose your key.
 4. Drag files and folders into the window to encrypt them. Double-click to open, or select and **Extract**.
 
-Optional: click **Open .yvault files with YubiVault** on the start screen so that double-clicking a vault opens it. It is registered for your user only and needs no administrator rights.
+Portable copy, optional: click **Open .yvault files with YubiVault** on the start screen so that double-clicking a vault opens it. It is registered for your user only and needs no administrator rights.
 
-The zip also has `yubivault-cli.exe`, a command-line version (`yubivault-cli help`).
+The installer and the zip also have `yubivault-cli.exe`, a command-line version (`yubivault-cli help`).
 
 ### Linux
 
 - **Debian, Ubuntu, Mint:** download `yubivault_<version>_amd64.deb` (or `arm64`) and run `sudo apt install ./yubivault_*.deb`.
 - **Fedora, RHEL and derivatives:** download `yubivault-<version>-1.x86_64.rpm` (or `aarch64`) and run `sudo dnf install ./yubivault-*.rpm`.
+- **Arch, Manjaro, EndeavourOS:** download `yubivault-<version>-1-x86_64.pkg.tar.zst` (or `aarch64`) and run `sudo pacman -U ./yubivault-*.pkg.tar.zst`.
 - **Any distribution, portable:** download `YubiVault-<version>-linux-x64.tar.gz` (or `linux-arm64`), unpack it with `tar xzf YubiVault-*.tar.gz` and run `./YubiVault` from that folder. `./install.sh` adds it to your applications menu for your user only, in `~/.local`, without root (`./install.sh --uninstall` removes it).
 
 The packages and `install.sh` put YubiVault in your applications menu and open `.yvault` files with it.
@@ -66,9 +68,9 @@ sudo udevadm control --reload && sudo udevadm trigger
 
 ### macOS
 
-1. Download `YubiVault-<version>-osx-arm64.zip` for Apple Silicon or `osx-x64` for Intel Macs, unzip it and drag `YubiVault.app` to Applications (or keep it on a USB stick).
+1. Download `YubiVault-<version>-osx-arm64.dmg` for Apple Silicon or `osx-x64` for Intel Macs, open it and drag `YubiVault.app` onto the Applications folder next to it. (The `.zip` has the same files, to keep on a USB stick.)
 2. YubiVault is free and not notarized by Apple, so the first launch is blocked: right-click the app, choose **Open**, then **Open** again. Or run `xattr -dr com.apple.quarantine YubiVault.app`.
-3. `.yvault` files open with YubiVault from Finder. `yubivault-cli` in the zip is the command-line version.
+3. `.yvault` files open with YubiVault from Finder. `yubivault-cli` in the disk image and the zip is the command-line version.
 
 ### Android (preview)
 
@@ -112,7 +114,7 @@ Everything inside a vault is protected by symmetric cryptography only (256-bit k
 2. [x] Encryption core and command-line tool, with tests
 3. [x] Vault desktop app
 4. [x] Single portable executable for Windows x64, released from tags by GitHub Actions
-5. [x] Windows, Linux and macOS (Avalonia), in 11 languages, with `.deb`, `.rpm` and macOS `.app` packages
+5. [x] Windows, Linux and macOS (Avalonia), in 11 languages, with installers for Windows (`.msi`), macOS (`.dmg`) and Linux (`.deb`, `.rpm`, pacman)
 6. [x] Android app, with FIDO2 over NFC and USB
 7. [x] Hidden vaults
 8. [x] Signed one-click updates on every platform, and the Android APK on Releases

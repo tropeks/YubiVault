@@ -27,3 +27,16 @@ are not affected).
 
 Tags are `vMAJOR.MINOR.PATCH`. The Android version code is `MAJOR*10000 + MINOR*100 + PATCH`, so minor and
 patch stay below 100. Releases are not marked as pre-releases, 0.x included: the apps look first at the release GitHub marks as latest (`/releases/latest/download/SHA256SUMS.txt`, outside the API's limit of 60 anonymous requests an hour per address, which a phone behind a carrier's shared address can find used up), and a pre-release is never latest. Leave "Set as the latest release" on when publishing from the web page.
+
+## Installers
+
+Each release also carries the installers, built by the same workflow:
+
+- Windows: `YubiVault-<version>-win-x64.msi` (`packaging/windows/`, WiX 6, per user). Its `UpgradeCode` never
+  changes, so a new `.msi` replaces the installed version. The app updates itself from it when it runs from
+  `%LocalAppData%\Programs\YubiVault`.
+- macOS: `YubiVault-<version>-osx-<arch>.dmg` (`packaging/macos/package.sh`, next to the `.zip` the app
+  updates from).
+- Linux: `yubivault-<version>-1-<arch>.pkg.tar.zst` for pacman, next to the `.deb` and `.rpm` (nfpm).
+
+The CI builds and checks all three from stand-in programs on every pull request.

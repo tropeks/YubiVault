@@ -1,0 +1,66 @@
+<!--
+  The Windows installer: YubiVault-<version>-win-x64.msi, built by packaging/windows/package.ps1 with WiX.
+
+  Per user, like the portable .exe: no administrator, nothing outside the user's profile.
+  - The app and yubivault-cli go to %LocalAppData%\Programs\YubiVault (the CLI joins the user's PATH).
+  - A Start menu entry.
+  - .yvault files open with the app and show the folder-with-key icon. The registry values are the ones the
+    app writes itself (FileAssociation.cs), so it sees them as registered and does not offer it again.
+  - Settings > Apps uninstalls it; the vaults and the app's settings are never touched.
+  The app updates itself from this .msi (Updater.cs) when it runs from the folder above.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="YubiVault" Manufacturer="YubiVault contributors" Version="$(var.Version)"
+           UpgradeCode="91faefbd-3fa0-4462-850d-980a63b54041" Scope="perUser" Language="1033">
+    <SummaryInformation Description="YubiVault $(var.Version)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of YubiVault is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="yubivault.ico" SourceFile="$(var.Root)\assets\yubivault.ico" />
+    <Property Id="ARPPRODUCTICON" Value="yubivault.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/tropeks/YubiVault" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="YubiVault" />
+      </Directory>
+      <!-- Where FileAssociation.cs keeps the .yvault icon. -->
+      <Directory Id="DataFolder" Name="YubiVault" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="YubiVault">
+      <!-- In a per-user location every component's key path is an HKCU value (ICE38), and each folder
+           it creates is removed on uninstall (ICE64). Files with a registry key path need a fixed Guid
+           (WIX0230); never change these two. -->
+      <Component Id="App" Directory="INSTALLFOLDER" Guid="52fce379-9759-4db8-9fdc-cb6354e1a64e">
+        <File Id="AppExe" Source="$(var.AppDir)\YubiVault.exe" />
+        <File Id="CliExe" Source="$(var.CliDir)\yubivault-cli.exe" />
+        <File Id="License" Source="$(var.Root)\LICENSE" Name="LICENSE.txt" />
+        <RegistryValue Root="HKCU" Key="Software\YubiVault\Installer" Name="InstallFolder" Type="string"
+                       Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+      </Component>
+
+      <Component Id="FileType" Directory="DataFolder" Guid="3aff8fad-1a61-4426-9aaf-d90d09316f82">
+        <File Id="FileIcon" Source="$(var.Root)\assets\yubivault-file.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.yvault" Type="string" Value="YubiVault.Vault" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\YubiVault.Vault" Type="string" Value="YubiVault vault" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\YubiVault.Vault\DefaultIcon" Type="string"
+                       Value="[DataFolder]yubivault-file.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\YubiVault.Vault\shell\open\command" Type="string"
+                       Value="&quot;[#AppExe]&quot; &quot;%1&quot;" />
+        <RemoveFolder Id="RemoveDataFolder" On="uninstall" />
+      </Component>
+
+      <Component Id="StartMenu" Directory="ProgramMenuFolder">
+        <Shortcut Id="StartMenuShortcut" Name="YubiVault" Description="Encrypted vaults opened with your security key"
+                  Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\YubiVault\Installer" Name="StartMenu" Type="integer" Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

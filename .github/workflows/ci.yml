@@ -58,6 +58,71 @@ jobs:
           sudo apt-get remove -y yubivault
           ls yubivault-0.0.0-1.x86_64.rpm yubivault-0.0.0-1.aarch64.rpm yubivault_0.0.0_arm64.deb
           docker run --rm -v "$PWD:/p" fedora:latest sh -c 'dnf install -y /p/yubivault-0.0.0-1.x86_64.rpm && yubivault-cli && rpm -ql yubivault'
+          ls yubivault-0.0.0-1-aarch64.pkg.tar.zst
+          docker run --rm -v "$PWD:/p" archlinux:latest sh -c 'pacman -Sy --noconfirm && pacman -U --noconfirm /p/yubivault-0.0.0-1-x86_64.pkg.tar.zst && yubivault-cli && pacman -Ql yubivault'
+
+  # The Windows installer, built from stand-in programs, installed, checked and uninstalled.
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the .msi
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory stub/app, stub/cli | Out-Null
+          Copy-Item "$env:SystemRoot\System32\whoami.exe" stub/app/YubiVault.exe
+          Copy-Item "$env:SystemRoot\System32\whoami.exe" stub/cli/yubivault-cli.exe
+          ./packaging/windows/package.ps1 0.0.1 stub/app stub/cli upload
+      - name: Install, check and uninstall it
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path upload/YubiVault-0.0.1-win-x64.msi).Path
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "install failed ($($p.ExitCode))" }
+          $dir = "$env:LOCALAPPDATA\Programs\YubiVault"
+          $exe = "$dir\YubiVault.exe"
+          foreach ($f in $exe, "$dir\yubivault-cli.exe", "$env:LOCALAPPDATA\YubiVault\yubivault-file.ico",
+                   "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YubiVault.lnk") {
+            if (-not (Test-Path $f)) { throw "missing: $f" }
+          }
+          # The same values the app writes (FileAssociation.cs), so it sees itself as registered.
+          $classes = "HKCU:\Software\Classes"
+          if ((Get-Item "$classes\.yvault").GetValue("") -ne "YubiVault.Vault") { throw ".yvault not associated" }
+          $command = (Get-Item "$classes\YubiVault.Vault\shell\open\command").GetValue("")
+          if ($command -ne "`"$exe`" `"%1`"") { throw "open command: $command" }
+          $icon = (Get-Item "$classes\YubiVault.Vault\DefaultIcon").GetValue("")
+          if ($icon -ne "$env:LOCALAPPDATA\YubiVault\yubivault-file.ico") { throw "icon: $icon" }
+          if (-not ((Get-Item HKCU:\Environment).GetValue("PATH") -split ";" -contains "$dir\")) { throw "CLI not on PATH" }
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall failed ($($p.ExitCode))" }
+          if (Test-Path $exe) { throw "still installed" }
+          if (Test-Path "$classes\.yvault") { throw "association left behind" }
+
+  # The macOS .app, .zip and .dmg, built from stand-in programs.
+  macos-packages:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package stand-in binaries
+        run: |
+          mkdir -p stub/app stub/cli upload
+          printf '#!/bin/sh\necho app\n' > stub/app/YubiVault
+          printf '#!/bin/sh\necho cli\n' > stub/cli/yubivault-cli
+          chmod +x stub/app/YubiVault stub/cli/yubivault-cli
+          cd upload
+          ../packaging/macos/package.sh 0.0.0 osx-arm64 ../stub/app ../stub/cli
+          ls -l
+      - name: Check the disk image
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/yv upload/YubiVault-0.0.0-osx-arm64.dmg
+          ls -la /tmp/yv
+          test -L /tmp/yv/Applications
+          /tmp/yv/YubiVault.app/Contents/MacOS/YubiVault
+          /tmp/yv/yubivault-cli
+          hdiutil detach /tmp/yv
 
   android:
     runs-on: ubuntu-latest
