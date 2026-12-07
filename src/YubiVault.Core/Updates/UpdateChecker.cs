@@ -32,24 +32,34 @@ public sealed class UpdateChecker
     public const string Repository = "tropeks/YubiVault";
     public const string ChecksumsName = "SHA256SUMS.txt";
     public const string SignatureName = "SHA256SUMS.txt.sig";
+    public const string MlDsaSignatureName = "SHA256SUMS.txt.mldsa.sig";
 
     // Public half of the release signing key (Ed25519, raw 32 bytes).
     public const string ReleasePublicKeyBase64 = "S1XX5ffWisX/+JblMxnY0kbfsNJgDj7kLXCcsP5MI2I=";
     static readonly byte[] ReleasePublicKey = Convert.FromBase64String(ReleasePublicKeyBase64);
+
+    // Public half of the post-quantum release key (ML-DSA-65, 1952 bytes), in docs/update-public-key-mldsa.txt.
+    // While empty, releases are checked with Ed25519 alone; once set, every update needs both signatures.
+    public const string ReleaseMlDsaPublicKeyBase64 = "";
+    static readonly byte[]? ReleaseMlDsaPublicKey =
+        ReleaseMlDsaPublicKeyBase64.Length == 0 ? null : Convert.FromBase64String(ReleaseMlDsaPublicKeyBase64);
 
     const long MaxChecksumsSize = 64 * 1024;
     const long MaxFileSize = 512L * 1024 * 1024;
 
     readonly HttpClient _http;
     readonly byte[] _publicKey;
+    readonly byte[]? _mlDsaPublicKey;
     readonly string _releasesUrl;
 
-    public UpdateChecker(HttpClient http) : this(http, ReleasePublicKey, $"https://api.github.com/repos/{Repository}/releases?per_page=20") { }
+    public UpdateChecker(HttpClient http)
+        : this(http, ReleasePublicKey, $"https://api.github.com/repos/{Repository}/releases?per_page=20", ReleaseMlDsaPublicKey) { }
 
-    internal UpdateChecker(HttpClient http, byte[] publicKey, string releasesUrl)
+    internal UpdateChecker(HttpClient http, byte[] publicKey, string releasesUrl, byte[]? mlDsaPublicKey = null)
     {
         _http = http;
         _publicKey = publicKey;
+        _mlDsaPublicKey = mlDsaPublicKey;
         _releasesUrl = releasesUrl;
     }
 
@@ -89,6 +99,14 @@ public sealed class UpdateChecker
             throw new UpdateException($"Release {newest.Release.TagName} has no signed checksum list.");
         byte[] sums = await DownloadSmallAsync(sumsUrl, cancellationToken).ConfigureAwait(false);
         byte[] signature = await DownloadSmallAsync(sigUrl, cancellationToken).ConfigureAwait(false);
+        if (_mlDsaPublicKey is not null)
+        {
+            if (!assets.TryGetValue(MlDsaSignatureName, out var mlDsaUrl))
+                throw new UpdateException($"Release {newest.Release.TagName} has no post-quantum signature.");
+            byte[] mlDsaSignature = await DownloadSmallAsync(mlDsaUrl, cancellationToken).ConfigureAwait(false);
+            if (!MlDsaRelease.Verify(_mlDsaPublicKey, sums, mlDsaSignature))
+                throw new UpdateException("The release's checksum list is not signed by the YubiVault post-quantum release key.");
+        }
         var hashes = VerifyChecksums(sums, signature, _publicKey);
 
         var files = new Dictionary<string, UpdateFile>(StringComparer.Ordinal);

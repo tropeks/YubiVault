@@ -96,7 +96,7 @@ Everything inside a vault is protected by symmetric cryptography only (256-bit k
 
 - **age backups:** post-quantum by default (above). Backups already encrypted to a classic `age1…` key can be opened by whoever keeps a copy until a quantum computer exists: switch the servers to a new `age1pq1…` key and let the old copies expire.
 - **The security key's channel:** FIDO2 encrypts the hmac-secret exchange between the app and the key with P-256 ECDH (CTAP's PIN protocol), which has no post-quantum version yet. Someone who records that USB or NFC traffic during an unlock, and later has both a quantum computer and a copy of the vault file, could recover the vault's key.
-- **Update signatures:** Ed25519. A quantum computer could forge one, so a future attacker who also controls the download could push a fake update.
+- **Update signatures:** Ed25519, which a quantum computer could forge. The apps are ready to also require an ML-DSA-65 signature (`SHA256SUMS.txt.mldsa.sig`, see [docs/releasing.md](docs/releasing.md)); that starts with the release that carries the post-quantum release key.
 
 ## Requirements
 

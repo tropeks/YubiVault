@@ -173,6 +173,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The source, for the ML-DSA signer (tools/ReleaseSigner), which checks the key against the apps'.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build tools/ReleaseSigner -c Release -o "$RUNNER_TEMP/signer"
       - uses: actions/download-artifact@v4
         with:
           path: upload
@@ -182,6 +188,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_MLDSA: ${{ secrets.UPDATE_SIGNING_KEY_MLDSA }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           cd upload
@@ -198,6 +205,9 @@ jobs:
           printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
           openssl pkeyutl -sign -inkey "$key" -rawin -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
           rm -f "$key"
+          # And its post-quantum half (ML-DSA-65). The signer fails if the apps require it and the secret
+          # is missing or does not match their key, and skips it while neither exists.
+          dotnet "$RUNNER_TEMP/signer/ReleaseSigner.dll" sign SHA256SUMS.txt SHA256SUMS.txt.mldsa.sig
           case "$version" in 0.*) prerelease=--prerelease ;; *) prerelease= ;; esac
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Already published from the web page: attach the files to it.

@@ -43,6 +43,56 @@ public class UpdateCheckerTests
     }
 
     [Fact]
+    public async Task WithAPostQuantumKeyBothSignaturesAreNeeded()
+    {
+        using var key = NewKey();
+        var (seed, publicKey) = MlDsaRelease.Generate();
+        var server = new FakeGitHub(key, publicKey, ("v0.2.0", "0.2.0")) { MlDsaSeed = seed };
+        var release = await server.Checker.FindNewerAsync(new Version(0, 1, 0));
+        Assert.NotNull(release);
+        Assert.True(release.Files.ContainsKey("YubiVault-0.2.0-win-x64.exe"));
+
+        // Signed with another ML-DSA key: refused, although the Ed25519 signature is good.
+        server.MlDsaSeed = MlDsaRelease.Generate().Seed;
+        var e = await Assert.ThrowsAsync<UpdateException>(() => server.Checker.FindNewerAsync(new Version(0, 1, 0)));
+        Assert.Contains("post-quantum", e.Message);
+
+        // No ML-DSA signature at all: refused too, so stripping it does not downgrade to Ed25519 alone.
+        server.MlDsaSeed = null;
+        e = await Assert.ThrowsAsync<UpdateException>(() => server.Checker.FindNewerAsync(new Version(0, 1, 0)));
+        Assert.Contains("no post-quantum signature", e.Message);
+
+        // And a good ML-DSA signature does not save a bad Ed25519 one.
+        using var other = NewKey();
+        server.MlDsaSeed = seed;
+        server.SigningKey = other;
+        await Assert.ThrowsAsync<UpdateException>(() => server.Checker.FindNewerAsync(new Version(0, 1, 0)));
+    }
+
+    [Fact]
+    public void MlDsaSignaturesCheckOut()
+    {
+        var (seed, publicKey) = MlDsaRelease.Generate();
+        Assert.Equal(MlDsaRelease.PublicKeySize, publicKey.Length);
+        Assert.Equal(publicKey, MlDsaRelease.PublicKeyOf(seed));
+        byte[] message = "abc  YubiVault-1.0.0-win-x64.exe\n"u8.ToArray();
+        byte[] signature = MlDsaRelease.Sign(seed, message);
+        Assert.Equal(MlDsaRelease.SignatureSize, signature.Length);
+        Assert.True(MlDsaRelease.Verify(publicKey, message, signature));
+        Assert.False(MlDsaRelease.Verify(publicKey, [.. message, 0], signature));
+        Assert.False(MlDsaRelease.Verify(MlDsaRelease.Generate().PublicKey, message, signature));
+        Assert.False(MlDsaRelease.Verify(publicKey, message, signature[..^1]));
+    }
+
+    [Fact]
+    public void ThePostQuantumKeyIsEitherUnsetOrValid()
+    {
+        // Empty until the release key exists; once set it must be a whole ML-DSA-65 public key.
+        if (UpdateChecker.ReleaseMlDsaPublicKeyBase64.Length > 0)
+            Assert.Equal(MlDsaRelease.PublicKeySize, Convert.FromBase64String(UpdateChecker.ReleaseMlDsaPublicKeyBase64).Length);
+    }
+
+    [Fact]
     public async Task NothingWhenUpToDate()
     {
         using var key = NewKey();
@@ -110,13 +160,19 @@ public class UpdateCheckerTests
         readonly Key _trusted;
         readonly (string Tag, string FileVersion)[] _releases;
 
-        public FakeGitHub(Key trusted, params (string Tag, string FileVersion)[] releases)
+        public FakeGitHub(Key trusted, params (string Tag, string FileVersion)[] releases) : this(trusted, null, releases) { }
+
+        public FakeGitHub(Key trusted, byte[]? mlDsaPublicKey, params (string Tag, string FileVersion)[] releases)
         {
             _trusted = trusted;
             _releases = releases;
             SigningKey = trusted;
-            Checker = new UpdateChecker(new HttpClient(this), trusted.PublicKey.Export(KeyBlobFormat.RawPublicKey), "https://api.test/releases");
+            Checker = new UpdateChecker(new HttpClient(this), trusted.PublicKey.Export(KeyBlobFormat.RawPublicKey),
+                "https://api.test/releases", mlDsaPublicKey);
         }
+
+        /// <summary>Seed of the ML-DSA key that signs the list; null leaves the signature out of the release.</summary>
+        public byte[]? MlDsaSeed { get; set; }
 
         public UpdateChecker Checker { get; }
         public Key SigningKey { get; set; }
@@ -140,6 +196,7 @@ public class UpdateCheckerTests
                         {"tag_name":"{{tag}}","html_url":"https://page.test/{{tag}}","draft":false,"assets":[
                           {"name":"SHA256SUMS.txt","browser_download_url":"{{b}}sums"},
                           {"name":"SHA256SUMS.txt.sig","browser_download_url":"{{b}}sig"},
+                          {{(MlDsaSeed is null ? "" : $$$"""{"name":"SHA256SUMS.txt.mldsa.sig","browser_download_url":"{{{b}}}mldsa"},""")}}
                           {"name":"YubiVault-{{fileVersion}}-win-x64.exe","browser_download_url":"{{b}}app"},
                           {"name":"YubiVault-{{tag[1..]}}-win-x64.exe","browser_download_url":"{{b}}renamed"}]},
                         """);
@@ -153,6 +210,7 @@ public class UpdateCheckerTests
                 byte[] sums = Encoding.UTF8.GetBytes(Sums(fileVersion));
                 body = url.EndsWith("/sums") ? (TamperWithList ? Encoding.UTF8.GetBytes(Sums(fileVersion) + new string('0', 64) + "  extra\n") : sums)
                     : url.EndsWith("/sig") ? SignatureAlgorithm.Ed25519.Sign(SigningKey, sums)
+                    : url.EndsWith("/mldsa") ? MlDsaRelease.Sign(MlDsaSeed!, sums)
                     : ServeWrongFile ? "tampered"u8.ToArray() : AppBytes;
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) });
