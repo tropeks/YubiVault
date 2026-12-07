@@ -319,7 +319,7 @@ public partial class VaultPage : UserControl
                 Refresh();
                 if (_main.Clipboard is { } clipboard)
                     await clipboard.SetTextAsync(recipient);
-                await Dialogs.AlertAsync(_main, Strings.CreateAgeKey, Localization.Format(Strings.AgeKeyCreated, recipient, path));
+                await Dialogs.AlertAsync(_main, Strings.CreateAgeKey, Localization.Format(Strings.AgeKeyCreated, AgeIdentity.Abbreviate(recipient), path));
             }
             catch (AgeException ex)
             {

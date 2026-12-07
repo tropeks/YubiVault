@@ -2,31 +2,40 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using NSec.Cryptography;
+using YubiVault.Core.Age;
 
 namespace YubiVault.Core.Tests;
 
-/// <summary>A minimal age v1 encryptor (X25519 only), to make test files for a recipient.</summary>
+/// <summary>A minimal age v1 encryptor (X25519 and mlkem768x25519 recipients), to make test files for a recipient.</summary>
 static class AgeTestEncryptor
 {
     public static byte[] Encrypt(byte[] plaintext, string recipient)
     {
         var decoded = typeof(YubiVault.Core.Age.AgeIdentity).Assembly.GetType("YubiVault.Core.Age.Bech32")!
             .GetMethod("Decode")!.Invoke(null, [recipient])!;
-        byte[] theirPublic = ((ValueTuple<string, byte[]>)decoded).Item2;
+        var (hrp, theirPublic) = (ValueTuple<string, byte[]>)decoded;
 
-        var x25519 = KeyAgreementAlgorithm.X25519;
         var chacha = AeadAlgorithm.ChaCha20Poly1305;
         byte[] fileKey = RandomNumberGenerator.GetBytes(16);
-        using var ephemeral = Key.Create(x25519);
-        byte[] share = ephemeral.PublicKey.Export(KeyBlobFormat.RawPublicKey);
-        using var secret = x25519.Agree(ephemeral, PublicKey.Import(x25519, theirPublic, KeyBlobFormat.RawPublicKey))!;
-        byte[] wrapKey = KeyDerivationAlgorithm.HkdfSha256.DeriveBytes(secret, [.. share, .. theirPublic],
-            "age-encryption.org/v1/X25519"u8, 32);
-        using var wrap = Key.Import(chacha, wrapKey, KeyBlobFormat.RawSymmetricKey);
-        byte[] body = chacha.Encrypt(wrap, new byte[12], [], fileKey);
-
         static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=');
-        string header = $"age-encryption.org/v1\n-> X25519 {B64(share)}\n{B64(body)}\n---";
+        string stanza;
+        if (hrp == "age1pq")
+        {
+            var (enc, sealedKey) = MlKem768X25519.SealBase(theirPublic, "age-encryption.org/mlkem768x25519"u8, [], fileKey);
+            stanza = $"-> mlkem768x25519 {B64(enc)}\n{B64(sealedKey)}";
+        }
+        else
+        {
+            var x25519 = KeyAgreementAlgorithm.X25519;
+            using var ephemeral = Key.Create(x25519);
+            byte[] share = ephemeral.PublicKey.Export(KeyBlobFormat.RawPublicKey);
+            using var secret = x25519.Agree(ephemeral, PublicKey.Import(x25519, theirPublic, KeyBlobFormat.RawPublicKey))!;
+            byte[] wrapKey = KeyDerivationAlgorithm.HkdfSha256.DeriveBytes(secret, [.. share, .. theirPublic],
+                "age-encryption.org/v1/X25519"u8, 32);
+            using var wrap = Key.Import(chacha, wrapKey, KeyBlobFormat.RawSymmetricKey);
+            stanza = $"-> X25519 {B64(share)}\n{B64(chacha.Encrypt(wrap, new byte[12], [], fileKey))}";
+        }
+        string header = $"age-encryption.org/v1\n{stanza}\n---";
         byte[] hmacKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, fileKey, 32, [], "header"u8.ToArray());
         byte[] mac = HMACSHA256.HashData(hmacKey, Encoding.ASCII.GetBytes(header));
 

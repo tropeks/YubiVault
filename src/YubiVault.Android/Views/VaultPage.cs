@@ -400,7 +400,7 @@ sealed class VaultPage : UserControl, IBackHandler
         await Changed();
         if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
             await clipboard.SetTextAsync(recipient);
-        await _main.AlertAsync(Strings.CreateAgeKey, Ui.Format(Strings.AgeKeyCreated, recipient, path));
+        await _main.AlertAsync(Strings.CreateAgeKey, Ui.Format(Strings.AgeKeyCreated, AgeIdentity.Abbreviate(recipient), path));
     });
 
     async void RestoreAge() => await Guard(async () =>

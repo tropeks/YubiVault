@@ -13,10 +13,12 @@ public sealed partial class Vault
 
     /// <summary>
     /// Creates an age identity straight inside the vault, at <c>age/&lt;name&gt;.txt</c>, so the private
-    /// key never touches the disk. Encrypt backups to the returned recipient (<c>age -r age1…</c>).
+    /// key never touches the disk. Encrypt backups to the returned recipient (<c>age -r age1pq1…</c>).
+    /// The identity is post-quantum (ML-KEM-768 + X25519, age 1.3 or later on the server) unless
+    /// <paramref name="postQuantum"/> is false, which makes a classic X25519 one for older age.
     /// </summary>
     /// <returns>The recipient (public key) and the identity's path in the vault.</returns>
-    public (string Recipient, string VaultPath) CreateAgeIdentity(string name)
+    public (string Recipient, string VaultPath) CreateAgeIdentity(string name, bool postQuantum = true)
     {
         ThrowIfDisposed();
         name = name.Trim();
@@ -26,7 +28,7 @@ public sealed partial class Vault
         if (_entries.Any(e => e.Path == path || VaultPath.IsWithin(e.Path, path)))
             throw new VaultException($"{path} already exists in the vault.");
 
-        using var identity = AgeIdentity.Generate();
+        using var identity = AgeIdentity.Generate(postQuantum);
         byte[] content = Encoding.ASCII.GetBytes(identity.ToIdentityFile(DateTime.UtcNow));
         try
         {

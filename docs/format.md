@@ -47,7 +47,7 @@ chunk_i = XChaCha20-Poly1305(k_x, n_x(i), AES-256-GCM(k_aes, n_aes(i), plaintext
 
 ## age identities
 
-An age identity kept in a vault is an ordinary file under the folder `age/` (for example `age/backups.txt`), in the format `age-keygen` writes: comment lines starting with `#`, then one `AGE-SECRET-KEY-1…` line. The apps read every file under `age/` up to 64 KiB and skip any that do not parse. Nothing else in the format changes.
+An age identity kept in a vault is an ordinary file under the folder `age/` (for example `age/backups.txt`), in the format `age-keygen` writes: comment lines starting with `#`, then one identity line, either post-quantum (`AGE-SECRET-KEY-PQ-1…`, the 32-byte seed of an MLKEM768-X25519 key, recipient `age1pq1…`; the default for new identities) or X25519 (`AGE-SECRET-KEY-1…`, recipient `age1…`). The apps read every file under `age/` up to 64 KiB and skip any that do not parse, so a version that predates post-quantum identities ignores them and still opens the rest. Nothing else in the format changes.
 
 ## Hidden vault
 

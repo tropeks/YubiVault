@@ -27,7 +27,7 @@ static class Program
           yubivault-cli pad <vault> <size>
           yubivault-cli verify <vault> [--check-recovery]
           yubivault-cli emergency-sheet <vault> [--out <file>] [--lang pt]
-          yubivault-cli age-keygen <vault> [<name>]
+          yubivault-cli age-keygen <vault> [<name>] [--x25519]
           yubivault-cli age-recipients <vault>
           yubivault-cli age-decrypt <vault> <file.age> <destination> [--overwrite]
 
@@ -61,7 +61,9 @@ static class Program
         Age backups:
           "age-keygen" creates an age identity inside the vault (age/<name>.txt, name "backup" by
           default) and prints its recipient: encrypt backups with "age -r <recipient>" on the
-          server, which then holds no secret. "age-decrypt" opens such a backup with the
+          server, which then holds no secret. The identity is post-quantum (ML-KEM-768 + X25519,
+          recipient age1pq1...), which needs age 1.3 or later on the server; --x25519 makes a
+          classic one for older age, which a future quantum computer could open. "age-decrypt" opens such a backup with the
           identities in the vault's "age" folder; the destination is written only if the whole
           file decrypts. Passphrase-protected and ASCII-armored age files are not supported.
         """;
@@ -208,7 +210,8 @@ static class Program
                 return 0;
 
             case "age-keygen":
-                var (recipient, keyPath) = vault.CreateAgeIdentity(cli.OptionalPositional(1) ?? "backup");
+                var (recipient, keyPath) = vault.CreateAgeIdentity(cli.OptionalPositional(1) ?? "backup",
+                    postQuantum: !cli.Flags.Contains("--x25519"));
                 Console.Error.WriteLine($"Age identity stored in the vault at {keyPath}. Encrypt backups to:");
                 Console.WriteLine(recipient);
                 return 0;
