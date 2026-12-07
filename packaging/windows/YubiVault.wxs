@@ -31,8 +31,9 @@
 
     <Feature Id="Main" Title="YubiVault">
       <!-- In a per-user location every component's key path is an HKCU value (ICE38), and each folder
-           it creates is removed on uninstall (ICE64). -->
-      <Component Id="App" Directory="INSTALLFOLDER">
+           it creates is removed on uninstall (ICE64). Files with a registry key path need a fixed Guid
+           (WIX0230); never change these two. -->
+      <Component Id="App" Directory="INSTALLFOLDER" Guid="52fce379-9759-4db8-9fdc-cb6354e1a64e">
         <File Id="AppExe" Source="$(var.AppDir)\YubiVault.exe" />
         <File Id="CliExe" Source="$(var.CliDir)\yubivault-cli.exe" />
         <File Id="License" Source="$(var.Root)\LICENSE" Name="LICENSE.txt" />
@@ -43,7 +44,7 @@
         <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
       </Component>
 
-      <Component Id="FileType" Directory="DataFolder">
+      <Component Id="FileType" Directory="DataFolder" Guid="3aff8fad-1a61-4426-9aaf-d90d09316f82">
         <File Id="FileIcon" Source="$(var.Root)\assets\yubivault-file.ico" />
         <RegistryValue Root="HKCU" Key="Software\Classes\.yvault" Type="string" Value="YubiVault.Vault" KeyPath="yes" />
         <RegistryValue Root="HKCU" Key="Software\Classes\YubiVault.Vault" Type="string" Value="YubiVault vault" />
