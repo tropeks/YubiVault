@@ -11,6 +11,9 @@ namespace YubiVault.App.Pages;
 
 public partial class VaultPage : UserControl
 {
+    // Vaults whose age key upgrade was already offered in this run, so it is asked once, not on every open.
+    static readonly HashSet<string> AgeUpgradeOffered = new(StringComparer.OrdinalIgnoreCase);
+
     readonly MainWindow _main;
     readonly Vault _vault;
     string _folder = "";
@@ -32,7 +35,31 @@ public partial class VaultPage : UserControl
         AddHandler(DragDrop.DropEvent, OnDrop);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => DropOverlay.IsVisible = false);
         Refresh();
+        if (UpgradeAgeItem.IsVisible && AgeUpgradeOffered.Add(vault.FilePath + (vault.IsHidden ? "|hidden" : "")))
+            Loaded += OfferAgeUpgrade;
     }
+
+    async void OfferAgeUpgrade(object? sender, RoutedEventArgs e)
+    {
+        Loaded -= OfferAgeUpgrade;
+        if (await Dialogs.ConfirmAsync(_main, Strings.UpgradeAgeKeyPrompt, Strings.UpgradeAgeKeyYes))
+            await UpgradeAge();
+    }
+
+    async void OnUpgradeAge(object? sender, RoutedEventArgs e)
+    {
+        if (await Dialogs.ConfirmAsync(_main, Strings.UpgradeAgeKeyPrompt, Strings.UpgradeAgeKeyYes))
+            await UpgradeAge();
+    }
+
+    Task UpgradeAge() => Guard(async () =>
+    {
+        var (recipient, path) = await _main.RunAsync(Strings.Encrypting, () => _vault.UpgradeAgeIdentity());
+        Refresh();
+        if (_main.Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(recipient);
+        await Dialogs.AlertAsync(_main, Strings.UpgradeAgeKey, Localization.Format(Strings.AgeKeyUpgraded, AgeIdentity.Abbreviate(recipient), path));
+    });
 
     IEnumerable<VaultItem> Selected => ItemsList.SelectedItems?.OfType<VaultItem>() ?? [];
 
@@ -53,6 +80,7 @@ public partial class VaultPage : UserControl
         AutoLockText.Text = minutes > 0 ? Localization.Format(Strings.AutoLockAfter, minutes) : Strings.AutoLockOff;
         if (!_vault.IsHidden && _main.Settings.VerifyDue(_vault.FilePath, DateTime.UtcNow))
             StatusText.Text += "  ·  " + Strings.VerifyDue;
+        UpgradeAgeItem.IsVisible = _vault.AgeNeedsUpgrade();
         UpdateButtons();
     }
 

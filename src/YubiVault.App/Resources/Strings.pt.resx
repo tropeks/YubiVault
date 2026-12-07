@@ -527,4 +527,23 @@ A chave privada fica no cofre em {1}.</value>
   <data name="AgeRestoreFailed" xml:space="preserve">
     <value>O backup não foi restaurado: {0}</value>
   </data>
+  <data name="UpgradeAgeKey" xml:space="preserve">
+    <value>Atualizar a chave age para pós-quântica</value>
+  </data>
+  <data name="UpgradeAgeKeyPrompt" xml:space="preserve">
+    <value>A chave age deste cofre não está protegida contra computadores quânticos: quem guardar uma cópia de um backup feito para ela poderá abri-lo quando um computador desses existir.
+
+Criar agora uma chave pós-quântica? A chave antiga continua no cofre, para abrir os backups já feitos.</value>
+  </data>
+  <data name="UpgradeAgeKeyYes" xml:space="preserve">
+    <value>Atualizar</value>
+  </data>
+  <data name="AgeKeyUpgraded" xml:space="preserve">
+    <value>Nova chave pública pós-quântica (copiada para a área de transferência):
+
+{0}
+
+Nos servidores, instale o age 1.3 ou mais novo e cifre os novos backups com: age -r {0}
+A chave privada fica no cofre em {1}. Apague a chave antiga quando nenhum backup precisar mais dela.</value>
+  </data>
 </root>

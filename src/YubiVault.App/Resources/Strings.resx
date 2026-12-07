@@ -562,4 +562,24 @@ The private key is kept in the vault at {1}.</value>
   <data name="AgeRestoreFailed" xml:space="preserve">
     <value>The backup was not restored: {0}</value>
   </data>
+  <data name="UpgradeAgeKey" xml:space="preserve">
+    <value>Upgrade age key to post-quantum</value>
+  </data>
+  <data name="UpgradeAgeKeyPrompt" xml:space="preserve">
+    <value>This vault's age key is not protected against quantum computers: whoever keeps a copy of a backup made for it could open it once such a computer exists.
+
+Create a post-quantum key now? The old key stays in the vault, to open the backups already made.</value>
+  </data>
+  <data name="UpgradeAgeKeyYes" xml:space="preserve">
+    <value>Upgrade</value>
+  </data>
+  <data name="AgeKeyUpgraded" xml:space="preserve">
+    <value>New post-quantum public key (copied to the clipboard):
+
+{0}
+
+On the servers, install age 1.3 or later and encrypt new backups with: age -r {0}
+The private key is kept in the vault at {1}. Delete the old key once no backup needs it.</value>
+    <comment>{0} = age public key, {1} = path inside the vault.</comment>
+  </data>
 </root>

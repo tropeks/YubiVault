@@ -159,6 +159,41 @@ public class RecoveryKitTests : IDisposable
     }
 
     [Fact]
+    public void ClassicAgeKeyUpgradesToPostQuantumAndKeepsTheOld()
+    {
+        var (vault, _) = CreateVault();
+        using (vault)
+        {
+            Assert.False(vault.AgeNeedsUpgrade()); // no age key at all
+            Assert.Throws<VaultException>(() => vault.UpgradeAgeIdentity());
+
+            var (oldRecipient, _) = vault.CreateAgeIdentity("backups", postQuantum: false);
+            Assert.True(vault.AgeNeedsUpgrade());
+            byte[] plaintext = RandomNumberGenerator.GetBytes(1000);
+            byte[] oldBackup = AgeTestEncryptor.Encrypt(plaintext, oldRecipient);
+
+            var (recipient, path) = vault.UpgradeAgeIdentity();
+            Assert.Equal("age/backups-pq.txt", path);
+            Assert.StartsWith("age1pq1", recipient);
+            Assert.False(vault.AgeNeedsUpgrade());
+            Assert.Equal(2, vault.AgeRecipients().Count);
+
+            // Both the backups made before and the ones made for the new key open.
+            foreach (byte[] file in new[] { oldBackup, AgeTestEncryptor.Encrypt(plaintext, recipient) })
+            {
+                using var output = new MemoryStream();
+                vault.DecryptAge(new MemoryStream(file), output);
+                Assert.Equal(plaintext, output.ToArray());
+            }
+
+            // A name already taken gets a number.
+            vault.Remove(path);
+            vault.AddBytes("age/backups-pq.txt", "not a key"u8.ToArray());
+            Assert.Equal("age/backups-pq2.txt", vault.UpgradeAgeIdentity().VaultPath);
+        }
+    }
+
+    [Fact]
     public void DecryptAgeWithoutIdentitySaysSo()
     {
         var (vault, _) = CreateVault();
