@@ -61,7 +61,10 @@ sealed class StartPage : UserControl
     {
         if (release is null)
         {
-            _updateSlot.Content = null;
+            // No update to offer: say why when the check failed, with the way to get it by hand.
+            _updateSlot.Content = _main.UpdateProblem is { } problem && UpdateSetting.CheckAutomatically
+                ? ProblemCard(problem)
+                : null;
             return;
         }
         var whatsNew = Ui.TextButton(Strings.UpdateWhatsNew, () => _main.Platform.OpenLink(release.PageUrl));
@@ -78,6 +81,23 @@ sealed class StartPage : UserControl
         });
         card.Margin = new Thickness(0, 0, 0, 8);
         _updateSlot.Content = card;
+    }
+
+    Control ProblemCard(string problem)
+    {
+        var card = Ui.Card(new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                Ui.Text(Strings.UpdateCheckFailed, 16, FontWeight.SemiBold),
+                Ui.Text(problem, opacity: 0.85),
+                Ui.TextButton(Strings.UpdateReleasesPage,
+                    () => _main.Platform.OpenLink($"https://github.com/{UpdateChecker.Repository}/releases")),
+            },
+        });
+        card.Margin = new Thickness(0, 0, 0, 8);
+        return card;
     }
 
     /// <summary>Top-right button with the "check for updates automatically" switch.</summary>

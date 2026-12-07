@@ -91,6 +91,13 @@
                                      Click="OnWhatsNew" />
                 </ui:InfoBar>
 
+                <!-- The update check failed or found a version this copy cannot install: say why. -->
+                <ui:InfoBar x:Name="UpdateProblemBar" DockPanel.Dock="Top" Severity="Warning" IsClosable="True"
+                            Margin="24,20,24,0" Title="{x:Static r:Strings.UpdateCheckFailed}">
+                    <HyperlinkButton Content="{x:Static r:Strings.UpdateReleasesPage}" Padding="0" Margin="0,0,0,8"
+                                     Click="OnReleasesPage" />
+                </ui:InfoBar>
+
                 <ScrollViewer>
                     <Panel Margin="32,24">
                         <StackPanel x:Name="NoVaultState" HorizontalAlignment="Center" VerticalAlignment="Center"

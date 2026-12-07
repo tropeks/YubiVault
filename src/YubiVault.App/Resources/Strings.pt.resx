@@ -546,4 +546,13 @@ Criar agora uma chave pós-quântica? A chave antiga continua no cofre, para abr
 Nos servidores, instale o age 1.3 ou mais novo e cifre os novos backups com: age -r {0}
 A chave privada fica no cofre em {1}. Apague a chave antiga quando nenhum backup precisar mais dela.</value>
   </data>
+  <data name="UpdateCheckFailed" xml:space="preserve">
+    <value>Não foi possível procurar atualizações</value>
+  </data>
+  <data name="UpdateNoFile" xml:space="preserve">
+    <value>A versão {0} saiu, mas esta cópia não consegue instalá-la sozinha. Baixe-a na página de versões.</value>
+  </data>
+  <data name="UpdateReleasesPage" xml:space="preserve">
+    <value>Abrir a página de versões</value>
+  </data>
 </root>

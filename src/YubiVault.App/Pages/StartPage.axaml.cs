@@ -34,6 +34,7 @@ public partial class StartPage : UserControl
         UpdatesCheck.IsVisible = Updater.IsSupported;
         UpdatesCheck.IsChecked = main.Settings.CheckForUpdates;
         ShowUpdate(main.AvailableUpdate);
+        ShowUpdateProblem(main.UpdateProblem);
         if (vaultFile is not null)
             SelectVault(vaultFile);
     }
@@ -66,6 +67,16 @@ public partial class StartPage : UserControl
             UpdateBar.Title = Localization.Format(Strings.UpdateAvailable, release.VersionText);
     }
 
+    /// <summary>Says why no update is offered, in a warning bar (hidden when null).</summary>
+    public void ShowUpdateProblem(string? problem)
+    {
+        UpdateProblemBar.IsOpen = problem is not null && _main.Settings.CheckForUpdates;
+        UpdateProblemBar.Message = problem;
+    }
+
+    void OnReleasesPage(object? sender, RoutedEventArgs e) =>
+        _ = _main.Launcher.LaunchUriAsync(new Uri($"https://github.com/{UpdateChecker.Repository}/releases"));
+
     void OnUpdatesCheckChanged(object? sender, RoutedEventArgs e)
     {
         if (_main is null || UpdatesCheck.IsChecked == _main.Settings.CheckForUpdates)
@@ -73,7 +84,10 @@ public partial class StartPage : UserControl
         _main.Settings.CheckForUpdates = UpdatesCheck.IsChecked == true;
         _main.Settings.Save();
         if (!_main.Settings.CheckForUpdates)
+        {
             ShowUpdate(null);
+            ShowUpdateProblem(null);
+        }
     }
 
     void OnInstallUpdate(object? sender, RoutedEventArgs e) => _main.InstallUpdate();
