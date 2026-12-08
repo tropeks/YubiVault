@@ -22,4 +22,6 @@ if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
 }
 wix build "$PSScriptRoot\YubiVault.wxs" -arch x64 -d "Version=$Version" -d "Root=$root" -d "AppDir=$app" -d "CliDir=$cli" -o $msi
 if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)." }
+# The debug database WiX writes next to the .msi is not for users.
+Remove-Item ([IO.Path]::ChangeExtension($msi, ".wixpdb")) -ErrorAction SilentlyContinue
 Write-Output $msi
