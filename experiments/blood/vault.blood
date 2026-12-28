@@ -1,0 +1,88 @@
+namespace yv
+
+/// File layout: "YVB1" | salt (16) | AES-GCM nonce (12) | XChaCha nonce (24) | sealed data.
+/// Data is sealed twice: AES-256-GCM inside, XChaCha20-Poly1305 outside (a cascade).
+pub const MAGIC: [u8; 4] = b"YVB1"
+pub const HEADER_LEN: u64 = 56
+
+@derive(Copy)
+pub struct BadVault {}
+
+/// Argon2id from the password, then HKDF splits it into two independent 32-byte keys.
+priv fn derive_keys(password: [u8], salt: [u8]) -> Vec<u8> fails { BadVault } {
+    let master = std.crypto.argon2id(password, salt, 65536u32, 3u32, 1u32, 32) catch { _ => fail BadVault {} }
+    std.crypto.hkdf_sha256_expand(master, b"yubivault-blood cascade v1", 64) catch { _ => fail BadVault {} }
+}
+
+priv fn xnonce12(xnonce: [u8]) -> [u8; 12] {
+    let n: [u8; 12] = [0u8; 12]
+    for i in 0..8 {
+        n[4 + i] = xnonce[16 + i]
+    }
+    n
+}
+
+priv fn to32(b: [u8]) -> [u8; 32] {
+    let k: [u8; 32] = [0u8; 32]
+    for i in 0..32 {
+        k[i] = b[i]
+    }
+    k
+}
+
+/// Seals `plain` with the given salt and nonces (random in `seal`, fixed in tests).
+pub fn seal_with(password: [u8], salt: [u8], anonce: [u8], xnonce: [u8], plain: [u8]) -> std.bytes.Bytes fails { BadVault } {
+    let keys = derive_keys(password, salt)?
+    let header = std.bytes.Bytes.new()
+    header.push_bytes(MAGIC)
+    header.push_bytes(salt)
+    header.push_bytes(anonce)
+    header.push_bytes(xnonce)
+    let inner = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_seal(keys[0..32], anonce, header, plain, mut inner) catch { _ => fail BadVault {} }
+    let sub = hchacha20(keys[32..64], xnonce[0..16])
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(header)
+    std.crypto.chacha20_poly1305_seal(sub, xnonce12(xnonce), header, inner, mut out) catch { _ => fail BadVault {} }
+    out
+}
+
+pub fn open(password: [u8], file: [u8]) -> std.bytes.Bytes fails { BadVault } {
+    if file.len() < HEADER_LEN + 32 || file[0..4] != MAGIC[..] {
+        fail BadVault {}
+    }
+    let header = file[0..HEADER_LEN]
+    let salt = file[4..20]
+    let anonce = file[20..32]
+    let xnonce = file[32..56]
+    let keys = derive_keys(password, salt)?
+    let sub = hchacha20(keys[32..64], xnonce[0..16])
+    let inner = std.bytes.Bytes.new()
+    std.crypto.chacha20_poly1305_open(sub, xnonce12(xnonce), header, file[HEADER_LEN..], mut inner) catch { _ => fail BadVault {} }
+    let plain = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_open(keys[0..32], anonce, header, inner, mut plain) catch { _ => fail BadVault {} }
+    plain
+}
+
+pub fn seal(password: [u8], plain: [u8]) -> std.bytes.Bytes needs { std.sys.Random } fails { BadVault, std.os.Errno } {
+    let r = std.sys.Random.bytes(52)?
+    seal_with(password, r[0..16], r[16..28], r[28..52], plain)?
+}
+
+/// yv seal IN OUT PASSWORD | yv open IN OUT PASSWORD
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Random } {
+    let a = std.os.args()
+    if a.len() != 4 || (a[0] != "seal" && a[0] != "open") {
+        std.sys.Stdio.eprintln("usage: yv seal|open IN OUT PASSWORD")
+        return 2
+    }
+    let pw = std.bytes.of_str(a[3])
+    let input = std.sys.Fs.read(a[1]) catch { _ => { std.sys.Stdio.eprintln("cannot read ${a[1]}"); return 1 } }
+    let out = if a[0] == "seal" {
+        seal(pw, input) catch { _ => { std.sys.Stdio.eprintln("seal failed"); return 1 } }
+    } else {
+        open(pw, input) catch { _ => { std.sys.Stdio.eprintln("wrong password or damaged file"); return 1 } }
+    }
+    std.sys.Fs.write(a[2], std.bytes.Bytes.into_vec(move out)) catch { _ => { std.sys.Stdio.eprintln("cannot write ${a[2]}"); return 1 } }
+    0
+}

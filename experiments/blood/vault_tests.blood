@@ -1,0 +1,17 @@
+namespace yv
+
+test "seal then open gives the data back" {
+    let salt: [u8; 16] = [7u8; 16]
+    let an: [u8; 12] = [1u8; 12]
+    let xn: [u8; 24] = [2u8; 24]
+    let sealed = seal_with(b"hunter2", salt, an, xn, b"segredo do Romulo")?
+    assert sealed.len() == HEADER_LEN + 17 + 32
+    let plain = open(b"hunter2", sealed)?
+    assert plain.view_of() == b"segredo do Romulo"[..]
+}
+
+test "wrong password is refused" {
+    let sealed = seal_with(b"hunter2", [7u8; 16], [1u8; 12], [2u8; 24], b"x")?
+    let r = try open(b"hunter3", sealed)
+    assert r.is_err()
+}
