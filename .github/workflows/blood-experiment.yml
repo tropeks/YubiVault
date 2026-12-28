@@ -1,0 +1,45 @@
+name: Blood experiment
+
+on:
+  push:
+    paths: ['experiments/blood/**', '.github/workflows/blood-experiment.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: experiments/blood
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Blood 0.0.25
+        run: |
+          Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.ps1 -OutFile "$env:RUNNER_TEMP\install.ps1"
+          & "$env:RUNNER_TEMP\install.ps1" -Version 0.0.25 -InstallRoot "$env:RUNNER_TEMP\blood" -NoPathUpdate
+          $bin = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
+          $bin.DirectoryName | Out-File -Append $env:GITHUB_PATH
+      - run: blood --version
+      - run: blood test
+      - run: blood build --release -o yv.exe
+      - name: Seal and open a file
+        run: |
+          Set-Content plain.txt "hello from Windows"
+          ./yv.exe seal plain.txt plain.yvb pw; if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./yv.exe open plain.yvb wrong.txt nope; if ($LASTEXITCODE -ne 1) { exit 1 }
+          ./yv.exe open plain.yvb back.txt pw; if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ((Get-FileHash plain.txt).Hash -ne (Get-FileHash back.txt).Hash) { exit 1 }
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yv-windows-x64
+          path: |
+            experiments/blood/yv.exe
+            experiments/blood/plain.yvb

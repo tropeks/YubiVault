@@ -1,0 +1,58 @@
+namespace yv
+
+@overflow(wrap)
+priv fn rotl(x: u32, n: u32) -> u32 {
+    (x << n) | (x >> (32u32 - n))
+}
+
+priv fn le32(b: [u8], i: u64) -> u32 {
+    b[i].to_u32() | (b[i + 1].to_u32() << 8u32) | (b[i + 2].to_u32() << 16u32) | (b[i + 3].to_u32() << 24u32)
+}
+
+/// HChaCha20 (draft-irtf-cfrg-xchacha): derives a 32-byte subkey from a key and 16-byte nonce.
+@overflow(wrap)
+pub fn hchacha20(key: [u8], nonce16: [u8]) -> [u8; 32] {
+    let s: [u32; 16] = [0u32; 16]
+    s[0] = 0x61707865u32
+    s[1] = 0x3320646eu32
+    s[2] = 0x79622d32u32
+    s[3] = 0x6b206574u32
+    for i in 0..8 {
+        s[4 + i] = le32(key, i * 4)
+    }
+    for i in 0..4 {
+        s[12 + i] = le32(nonce16, i * 4)
+    }
+    for _r in 0..10 {
+        qr(mut s, 0, 4, 8, 12)
+        qr(mut s, 1, 5, 9, 13)
+        qr(mut s, 2, 6, 10, 14)
+        qr(mut s, 3, 7, 11, 15)
+        qr(mut s, 0, 5, 10, 15)
+        qr(mut s, 1, 6, 11, 12)
+        qr(mut s, 2, 7, 8, 13)
+        qr(mut s, 3, 4, 9, 14)
+    }
+    let out: [u8; 32] = [0u8; 32]
+    let idx: [u64; 8] = [0, 1, 2, 3, 12, 13, 14, 15]
+    for j in 0..8 {
+        let w = s[idx[j]]
+        out[j * 4] = (w & 0xffu32).to_u8()
+        out[j * 4 + 1] = ((w >> 8u32) & 0xffu32).to_u8()
+        out[j * 4 + 2] = ((w >> 16u32) & 0xffu32).to_u8()
+        out[j * 4 + 3] = (w >> 24u32).to_u8()
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn qr(mut s: [u32; 16], a: u64, b: u64, c: u64, d: u64) {
+    s[a] = s[a] + s[b]
+    s[d] = rotl(s[d] ^ s[a], 16u32)
+    s[c] = s[c] + s[d]
+    s[b] = rotl(s[b] ^ s[c], 12u32)
+    s[a] = s[a] + s[b]
+    s[d] = rotl(s[d] ^ s[a], 8u32)
+    s[c] = s[c] + s[d]
+    s[b] = rotl(s[b] ^ s[c], 7u32)
+}
